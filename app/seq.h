@@ -1,0 +1,486 @@
+/* The free-flow sequencer: 4 sequences of up to 128 bars, 4 tracks (one per part) sharing each sequence's note pool.
+ * Part of the unity build (included by app.c, after ev_push_to).
+ *
+ * Who owns what:
+ *   - the audio interrupt owns the notes, the clock, the position and the record/play state. The main loop only sends
+ *     commands (EV_SEQ in the event ring, so they stay in order with the notes) and reads the sq_p_* snapshot;
+ *   - the main loop owns the knobs' mirrors (seq_ui_*) and the flash writes (idle only: stopped, keys up, silent);
+ *   - MIDI out is queued by the audio interrupt (sq_out) and sent by the main loop (seq_midi_flush), like every other
+ *     plat_midi_send of the app.
+ * Time: 24 ticks per quarter note from the active tempo (no external clock phase), a free-running global tick counter
+ * so that a start lands on the next 1/16 (6 ticks). A note is stored at the tick it was pressed in (the last tick
+ * already played, so it is never played twice), with the tick it was released in as its end. */
+#pragma once
+
+#define NSEQ 4u
+#define SEQSIZE 478u                     /* 478 * 8 + 8 bytes of header = 3832 <= ST_PAYLOAD_MAX (3840) */
+#define SEQ_STEP 6u                      /* ticks in a 1/16 */
+#define SEQ_MAX_BARS 128u
+#define SEQ_MAGIC 0x53513031u            /* "SQ01" */
+#define SEQ_DIV 110250u                  /* frames * bpm per tick: 44100 * 60 / 24 */
+#define SEQ_OUT 256u
+
+typedef struct {
+    uint16_t time;      /* first tick (0 .. bars * ticks per bar - 1) */
+    uint16_t duration;  /* ticks, 0 while the note is still held */
+    uint8_t  note;      /* MIDI note 0 .. 127 */
+    uint8_t  velocity;  /* 1 .. 127 */
+    uint8_t  track;     /* 0 .. 3 */
+    uint8_t  reserved;  /* 0 */
+} seqnote_t;
+_Static_assert(sizeof(seqnote_t) == 8, "seqnote_t must be 8 bytes");
+
+typedef struct {
+    uint32_t magic;
+    uint16_t count;     /* notes used in the pool */
+    uint8_t bars;       /* 1 .. 128 */
+    uint8_t sig3;       /* 0: 4/4 (96 ticks a bar), 1: 3/4 (72) */
+    seqnote_t note[SEQSIZE];
+} seq_t;
+_Static_assert(sizeof(seq_t) <= 3840u, "seq_t exceeds ST_PAYLOAD_MAX");
+_Static_assert(SEQ_MAX_BARS * 96u <= 65535u, "a sequence's ticks must fit seqnote_t.time");
+
+enum { SQC_BARS, SQC_SIG, SQC_REC, SQC_PLAY, SQC_CLOSE, SQC_CLEAR_TRACK, SQC_CLEAR_ALL };
+enum { SQN_NONE, SQN_T1, SQN_T2, SQN_T3, SQN_T4, SQN_ALL, SQN_FULL };   /* notices for the status line */
+static const char *const SEQ_NOTICE[] = {"", "T.1 CLEARED", "T.2 CLEARED", "T.3 CLEARED", "T.4 CLEARED", "SEQ CLEARED", "SEQ FULL"};
+
+/* Only the active sequence lives in RAM (3832 bytes, ordinary .bss: the POOL region has no room left, fm1-base keeps
+ * 8 KiB of it free). The other three stay in their store objects until selected. */
+static seq_t seq_cur;
+static volatile uint8_t sq_swap;         /* selecting another sequence: 0 idle, 1 asked (main loop), 2 audio parked (main loop swaps) */
+
+static struct {                          /* audio interrupt only */
+    uint8_t run, rec, armed, active;     /* armed: waiting for the next 1/16 to start (rec says as what) */
+    uint32_t pos, gt, acc;
+    uint32_t sound[4][4];                /* the notes the sequencer has on, per track */
+    int16_t open[4][128];                /* the recorded note still held: its index in the pool, or -1 */
+} sq;
+
+/* audio -> main loop */
+static volatile uint8_t sq_p_run, sq_p_rec, sq_p_active, sq_p_notice;
+static volatile uint16_t sq_p_pos, sq_p_len, sq_p_bar, sq_p_count, sq_p_tcount[4];
+static volatile uint8_t sq_dirty[NSEQ];
+static uint32_t sq_out[SEQ_OUT];
+static volatile uint32_t sq_ow, sq_or;
+
+/* main loop's mirrors of the knobs (the commands carry absolute values) */
+static uint8_t seq_ui_sel, seq_ui_bars[NSEQ], seq_ui_sig[NSEQ];
+
+static int32_t seq_clamp(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : v > hi ? hi : v; }
+static uint32_t seq_len(const seq_t *s) { return (uint32_t)s->bars * (s->sig3 ? 72u : 96u); }
+static void seq_cmd(uint32_t cmd, int32_t arg) { ev_push_to(0, EV_SEQ, cmd, arg); }
+
+/* -------------------------------------------------------------- playback --- */
+static void seq_midi(uint32_t on, uint32_t track, uint32_t note, uint32_t vel)
+{
+    const uint32_t ch = a_quad ? (set.quad_ch[track] - 1u) & 15u : 0u, w = sq_ow;
+    if (w - sq_or >= SEQ_OUT)
+        return;
+    sq_out[w % SEQ_OUT] = on ? (0x09u | (0x90u | ch) << 8 | note << 16 | vel << 24) : (0x08u | (0x80u | ch) << 8 | note << 16);
+    sq_ow = w + 1u;
+}
+
+static void seq_note_start(uint32_t track, uint32_t note, uint32_t vel)
+{
+    s1_note_on(PART[track], (int)note, (int)vel);
+    seq_midi(1, track, note, vel);
+    sq.sound[track][note >> 5] |= 1u << (note & 31u);
+}
+
+static void seq_note_end(uint32_t track, uint32_t note)
+{
+    s1_note_off(PART[track], (int)note);
+    seq_midi(0, track, note, 0);
+    sq.sound[track][note >> 5] &= ~(1u << (note & 31u));
+}
+
+static int seq_sounding(uint32_t track, uint32_t note) { return (sq.sound[track][note >> 5] >> (note & 31u)) & 1u; }
+
+static void seq_release(int32_t track)   /* every note the sequencer has on (one track, or all: -1) */
+{
+    uint32_t t, n;
+    for (t = 0; t < 4u; t++)
+        if (track < 0 || (uint32_t)track == t)
+            for (n = 0; n < 128u; n++)
+                if (seq_sounding(t, n))
+                    seq_note_end(t, n);
+}
+
+/* ------------------------------------------------------------- recording --- */
+static void seq_close_one(uint32_t track, uint32_t note, uint32_t end)
+{
+    seq_t *const s = &seq_cur;
+    const int32_t i = sq.open[track][note];
+    uint32_t d, len = seq_len(s);
+    sq.open[track][note] = -1;
+    if (i < 0 || (uint32_t)i >= s->count)
+        return;
+    d = end > s->note[i].time ? end - s->note[i].time : 1u;
+    if (s->note[i].time + d > len)       /* held through the loop's end: cut there */
+        d = len > s->note[i].time ? len - s->note[i].time : 1u;
+    s->note[i].duration = (uint16_t)d;
+    sq_dirty[sq.active] = 1;
+}
+
+static void seq_close_open(uint32_t end)
+{
+    uint32_t t, n;
+    for (t = 0; t < 4u; t++)
+        for (n = 0; n < 128u; n++)
+            if (sq.open[t][n] >= 0)
+                seq_close_one(t, n, end);
+}
+
+static void seq_recount(void)
+{
+    const seq_t *const s = &seq_cur;
+    uint32_t i, c[4] = {0, 0, 0, 0};
+    for (i = 0; i < s->count; i++)
+        c[s->note[i].track & 3u]++;
+    for (i = 0; i < 4u; i++)
+        sq_p_tcount[i] = (uint16_t)c[i];
+    sq_p_count = s->count;
+    sq_p_active = sq.active;
+}
+
+static void seq_stop(void)
+{
+    seq_close_open(sq.pos);
+    seq_release(-1);
+    sq.run = sq.rec = sq.armed = 0;
+    sq.pos = 0;
+}
+
+static void seq_remove(int32_t track)    /* the notes of one track, or of all (-1); nothing is held any more */
+{
+    seq_t *const s = &seq_cur;
+    uint32_t i, k = 0, t, n;
+    for (i = 0; i < s->count; i++)
+        if (track >= 0 && s->note[i].track != (uint8_t)track)
+            s->note[k++] = s->note[i];
+    for (i = k; i < s->count; i++)
+        s->note[i] = (seqnote_t){0};
+    s->count = (uint16_t)k;
+    for (t = 0; t < 4u; t++)
+        for (n = 0; n < 128u; n++)
+            sq.open[t][n] = -1;
+    sq_dirty[sq.active] = 1;
+    seq_recount();
+}
+
+/* Called from the audio interrupt for every note the player starts (the keys, MIDI in), with the part it plays. */
+static void seq_rec_on(uint32_t part, uint32_t note, uint32_t vel)
+{
+    seq_t *const s = &seq_cur;
+    seqnote_t *n;
+    if (sq_swap == 2u || !sq.run || !sq.rec || part >= 4u || note > 127u)
+        return;
+    if (sq.open[part][note] >= 0)
+        seq_close_one(part, note, sq.pos);
+    if (s->count >= SEQSIZE) {           /* full: recording ends by itself */
+        seq_stop();
+        sq_p_notice = SQN_FULL;
+        return;
+    }
+    n = &s->note[s->count];
+    n->time = (uint16_t)sq.pos;
+    n->duration = 0;
+    n->note = (uint8_t)note;
+    n->velocity = (uint8_t)seq_clamp((int32_t)vel, 1, 127);
+    n->track = (uint8_t)part;
+    n->reserved = 0;
+    sq.open[part][note] = (int16_t)s->count;
+    s->count++;
+    sq_p_tcount[part]++;
+    sq_p_count = s->count;
+    sq_dirty[sq.active] = 1;
+}
+
+static void seq_rec_off(uint32_t part, uint32_t note)
+{
+    if (sq_swap != 2u && part < 4u && note < 128u && sq.open[part][note] >= 0)
+        seq_close_one(part, note, sq.pos);
+}
+
+/* ----------------------------------------------------------------- clock --- */
+static void seq_fire(void)               /* the notes that end, then the notes that start, on this tick */
+{
+    const seq_t *const s = &seq_cur;
+    const uint32_t len = seq_len(s), parts = audio_parts();
+    uint32_t i;
+    for (i = 0; i < s->count; i++) {
+        const seqnote_t *const n = &s->note[i];
+        uint32_t end;
+        if (!n->duration || n->time >= len || n->track >= parts)
+            continue;
+        end = n->time + n->duration;
+        if (end >= len)
+            end = 0;                     /* the loop's end is the next loop's first tick */
+        if (end == sq.pos && seq_sounding(n->track, n->note))
+            seq_note_end(n->track, n->note);
+    }
+    for (i = 0; i < s->count; i++) {
+        const seqnote_t *const n = &s->note[i];
+        if (n->duration && n->time == sq.pos && n->track < parts)
+            seq_note_start(n->track, n->note, n->velocity);
+    }
+}
+
+static void seq_tick(void)
+{
+    sq.gt++;
+    if (sq.armed) {
+        if (sq.gt % SEQ_STEP)
+            return;
+        sq.armed = 0;
+        sq.run = 1;
+        sq.pos = 0;
+        seq_fire();
+        return;
+    }
+    if (!sq.run)
+        return;
+    if (++sq.pos >= seq_len(&seq_cur)) {
+        seq_close_open(seq_len(&seq_cur));   /* a held note is cut at the loop's end */
+        sq.pos = 0;
+    }
+    seq_fire();
+}
+
+static void seq_publish(void)
+{
+    const seq_t *const s = &seq_cur;
+    const uint32_t tpb = s->sig3 ? 72u : 96u;
+    sq_p_run = (uint8_t)(sq.run || sq.armed);
+    sq_p_rec = sq.rec;
+    sq_p_len = (uint16_t)seq_len(s);
+    sq_p_pos = (uint16_t)(sq.run ? sq.pos : 0u);
+    sq_p_bar = (uint16_t)(sq.run ? sq.pos / tpb + 1u : 1u);
+}
+
+/* Audio interrupt, once per render call, after the events: advance the clock by this block's frames. */
+static void seq_run(uint32_t frames)
+{
+    const uint32_t bpm = ext_tempo ? ext_tempo : set.tempo;
+    if (sq_swap) {                       /* another sequence is being loaded: stop, park, and wait */
+        if (sq_swap == 1u) {
+            seq_stop();
+            sq_swap = 2;
+        }
+        seq_publish();
+        return;
+    }
+    sq.acc += frames * bpm;
+    while (sq.acc >= SEQ_DIV) {
+        sq.acc -= SEQ_DIV;
+        seq_tick();
+    }
+    seq_publish();
+}
+
+static void seq_command(uint32_t cmd, int32_t arg)   /* audio interrupt, from the event ring */
+{
+    seq_t *const s = &seq_cur;
+    if (sq_swap == 2u)
+        return;
+    switch (cmd) {
+    case SQC_BARS:
+    case SQC_SIG:
+        seq_close_open(sq.pos);
+        seq_release(-1);                 /* the ends the sequence was waiting for may not exist any more */
+        if (cmd == SQC_BARS)
+            s->bars = (uint8_t)seq_clamp(arg, 1, (int32_t)SEQ_MAX_BARS);
+        else
+            s->sig3 = arg ? 1u : 0u;
+        if (sq.pos >= seq_len(s))
+            sq.pos = 0;
+        sq_dirty[sq.active] = 1;
+        break;
+    case SQC_REC:                        /* recording: a second press stops; playing: it records on; stopped: it starts on the 1/16 */
+        if (sq.rec)
+            seq_stop();
+        else if (sq.run || sq.armed)
+            sq.rec = 1;
+        else {
+            sq.armed = 1;
+            sq.rec = 1;
+        }
+        break;
+    case SQC_PLAY:
+        if (sq.run || sq.armed)
+            seq_stop();
+        else {
+            sq.armed = 1;
+            sq.rec = 0;
+        }
+        break;
+    case SQC_CLOSE:                      /* another track or patch: the held notes end here */
+        seq_close_open(sq.pos);
+        break;
+    case SQC_CLEAR_TRACK:
+        if (arg >= 0 && arg < 4) {
+            seq_close_open(sq.pos);
+            seq_release(arg);
+            seq_remove(arg);
+            sq_p_notice = (uint8_t)(SQN_T1 + arg);
+        }
+        break;
+    case SQC_CLEAR_ALL:
+        seq_close_open(sq.pos);
+        seq_release(-1);
+        seq_remove(-1);
+        sq_p_notice = SQN_ALL;
+        break;
+    }
+}
+
+/* ------------------------------------------------------- main loop side --- */
+static void seq_midi_flush(void)         /* main loop: what the playback sends to MIDI out */
+{
+    while (sq_or != sq_ow) {
+        plat_midi_send(sq_out[sq_or % SEQ_OUT], TO_USB | TO_BLE);
+        sq_or++;
+    }
+}
+
+/* The knobs: K1 the sequence, K2 the bars, K3 the meter. Returns the new value, or -1 if nothing changed. */
+static int32_t seq_edit(uint32_t which, int32_t d)
+{
+    int32_t v;
+    if (which == 0u) {
+        v = seq_clamp((int32_t)seq_ui_sel + (d > 0 ? 1 : -1), 0, (int32_t)NSEQ - 1);
+        if (v == (int32_t)seq_ui_sel)
+            return -1;
+        seq_ui_sel = (uint8_t)v;         /* seq_frame loads it */
+    } else if (which == 1u) {
+        if (seq_ui_sel != sq_p_active)   /* still swapping */
+            return -1;
+        v = seq_clamp((int32_t)seq_ui_bars[seq_ui_sel] + d, 1, (int32_t)SEQ_MAX_BARS);
+        if (v == (int32_t)seq_ui_bars[seq_ui_sel])
+            return -1;
+        seq_ui_bars[seq_ui_sel] = (uint8_t)v;
+        seq_cmd(SQC_BARS, v);
+    } else {
+        if (seq_ui_sel != sq_p_active)
+            return -1;
+        v = d > 0 ? 1 : 0;
+        if (v == (int32_t)seq_ui_sig[seq_ui_sel])
+            return -1;
+        seq_ui_sig[seq_ui_sel] = (uint8_t)v;
+        seq_cmd(SQC_SIG, v);
+    }
+    return v;
+}
+
+static uint32_t seq_free(void) { return SEQSIZE - (uint32_t)sq_p_count; }
+
+/* Flash: one store object per sequence, written when nothing sounds and nothing is being played. */
+static void seq_save_pending(void)
+{
+    const uint32_t i = sq.active;       /* only the one in RAM can have changed */
+    if (sq_dirty[i]) {
+        sq_dirty[i] = 0;
+        if (plat_store_save(OBJ_SEQ0 + i, &seq_cur, sizeof seq_cur))
+            sq_dirty[i] = 1;             /* failed (-8: pool full ...): try again later */
+    }
+}
+static int seq_any_dirty(void)
+{
+    uint32_t i;
+    for (i = 0; i < NSEQ; i++)
+        if (sq_dirty[i])
+            return 1;
+    return 0;
+}
+
+static void seq_defaults(seq_t *s)
+{
+    uint32_t i;
+    s->magic = SEQ_MAGIC;
+    s->count = 0;
+    s->bars = 8;
+    s->sig3 = 0;
+    for (i = 0; i < SEQSIZE; i++)
+        s->note[i] = (seqnote_t){0};
+}
+
+static void seq_validate(seq_t *s)       /* a stored sequence is trusted only after its checks */
+{
+    uint32_t i, k = 0;
+    if (s->bars < 1u || s->bars > SEQ_MAX_BARS)
+        s->bars = 8;
+    s->sig3 &= 1u;
+    if (s->count > SEQSIZE)
+        s->count = SEQSIZE;
+    for (i = 0; i < s->count; i++) {
+        seqnote_t n = s->note[i];
+        if (n.note > 127u || n.track > 3u)
+            continue;
+        if (n.velocity < 1u || n.velocity > 127u)
+            n.velocity = (uint8_t)seq_clamp(n.velocity, 1, 127);
+        if (!n.duration)
+            n.duration = 1;
+        n.reserved = 0;
+        s->note[k++] = n;
+    }
+    for (i = k; i < SEQSIZE; i++)
+        s->note[i] = (seqnote_t){0};
+    s->count = (uint16_t)k;
+}
+
+static void seq_load(uint32_t i)         /* into seq_cur; the audio side is parked or not running yet */
+{
+    uint32_t t, n;
+    const int got = plat_store_load(OBJ_SEQ0 + i, &seq_cur, sizeof seq_cur);
+    if (got != (int)sizeof seq_cur || seq_cur.magic != SEQ_MAGIC)
+        seq_defaults(&seq_cur);
+    else
+        seq_validate(&seq_cur);
+    seq_ui_bars[i] = seq_cur.bars;
+    seq_ui_sig[i] = seq_cur.sig3;
+    sq_dirty[i] = 0;
+    sq.active = (uint8_t)i;
+    sq.run = sq.rec = sq.armed = 0;
+    sq.pos = 0;
+    for (t = 0; t < 4u; t++) {
+        for (n = 0; n < 4u; n++)
+            sq.sound[t][n] = 0;
+        for (n = 0; n < 128u; n++)
+            sq.open[t][n] = -1;
+    }
+    seq_recount();
+}
+
+static void seq_init(void)               /* app_init, before the audio runs */
+{
+    uint32_t i;
+    for (i = NSEQ; i-- > 0;)             /* each one's bars and meter for the knobs; sequence 0 stays loaded */
+        seq_load(i);
+    sq.gt = sq.acc = 0;
+    seq_ui_sel = 0;
+    sq_swap = 0;
+    sq_ow = sq_or = 0;
+    sq_p_notice = SQN_NONE;
+    seq_publish();
+}
+
+/* Main loop, every frame: K1 chose another sequence. The audio side stops and parks, the one in RAM is written if it
+ * changed, the chosen one is read in. A failed write keeps the old sequence (and the knob goes back to it). */
+static void seq_frame(void)
+{
+    if (sq_swap == 2u) {
+        const uint32_t from = sq.active;
+        if (sq_dirty[from]) {
+            ev_push_to(0, EV_PANIC, 0, 0);    /* the flash write stops the sound a moment */
+            if (plat_store_save(OBJ_SEQ0 + from, &seq_cur, sizeof seq_cur)) {
+                seq_ui_sel = (uint8_t)from;
+                sq_swap = 0;
+                return;
+            }
+            sq_dirty[from] = 0;
+        }
+        seq_load(seq_ui_sel);
+        sq_swap = 0;
+    } else if (!sq_swap && seq_ui_sel != sq_p_active)
+        sq_swap = 1;
+}

@@ -29,12 +29,17 @@ static void ux_center(int32_t x, int32_t y, int32_t width, const felucca_font_t 
 
 static int32_t ux_lo(uint32_t id)
 {
+    if (id == X_SEQ || id == X_SEQSIG) return 0;
+    if (id == X_SEQLEN) return 1;
     if (id == X_OCTAVE) return -3;
     if (id == X_RANDOM || id == X_LAYER) return 0;
     return id < S1_NPARAMS ? s1_param_min[id] : id == X_TEMPO ? 30 : id == X_CATEGORY ? CAT_BASS : id == X_DRONE || id == X_DISPLAY || id == X_BI || id == X_LAYOUT ? 0 : 1;
 }
 static int32_t ux_hi(uint32_t id)
 {
+    if (id == X_SEQ) return (int32_t)NSEQ - 1;
+    if (id == X_SEQLEN) return (int32_t)SEQ_MAX_BARS;
+    if (id == X_SEQSIG) return 1;
     if (id == X_PART) return QUAD_ON ? 4 : 2;
     if (id == X_OCTAVE) return 3;
     if (id == X_LAYER || id == X_LAYOUT) return 1;
@@ -214,7 +219,7 @@ static void ux_status(void)
 
 static const char *ux_row_title(void)
 {
-    static const char *const titles[8][7] = {
+    static const char *const titles[9][7] = {
         {"PLAY / FILTER", "PLAY / PERFORM", "PLAY / VOICE", "PLAY / UNISON", "PLAY / SPREAD", "PLAY / PATCH"},
         {"OSC / WAVES", "OSC / PITCH", "OSC / MOD", "OSC / SUB", "OSC / MOD ENV", "OSC / ENV TIME"},
         {"FILTER / MAIN", "FILTER / TRACK"},
@@ -222,7 +227,8 @@ static const char *ux_row_title(void)
         {"LFO 1", "LFO 1 / MOD", "LFO 2", "LFO 2 / MOD"},
         {"FX / EFFECT", "FX / MIX", "FX / EQ", "FX / DELAY", "FX / DELAY MIX", "FX / CHORUS", "FX / CHORUS MOD"},
         {"ARP", "ARP / GATE"},
-        {"GLOBAL / PART", "GLOBAL / MODE", "GLOBAL / MIDI CHANNELS", "GLOBAL / SYSTEM", "GLOBAL / DIAGNOSTIC"}
+        {"GLOBAL / PART", "GLOBAL / MODE", "GLOBAL / MIDI CHANNELS", "GLOBAL / SYSTEM", "GLOBAL / DIAGNOSTIC"},
+        {"SEQUENCER"}
     };
     return titles[ui.page][ui.row];
 }
@@ -394,6 +400,37 @@ static void ux_arp(void)
     ux_caption(text,(ui.status&2u) ? "HOLD ON" : "HOLD OFF");
 }
 
+/* SEQ: the status line, the position in the loop (a bar mark each bar while there are few), the notes left. Nothing
+ * here walks the sequence: it all comes from the audio side's snapshot (sq_p_*). */
+static void ux_seq(void)
+{
+    char text[40], n[12];
+    const uint32_t track = seq_track(), total = sq_p_count, here = sq_p_tcount[track & 3u];
+    const int32_t len = sq_p_len ? (int32_t)sq_p_len : 1, bars = (int32_t)seq_ui_bars[seq_ui_sel];
+    const char *state = ui.seq_notice ? SEQ_NOTICE[ui.seq_notice < 7u ? ui.seq_notice : 0u] :
+        sq_p_rec ? "RECORDING" : sq_p_run ? "PLAY" : !total ? "EMPTY SEQ" : !here ? "EMPTY TRACK" : "STOPPED";
+    int32_t i;
+    text[0] = 0; text_cat(text, "SEQ "); int_text((int32_t)seq_ui_sel + 1, n); text_cat(text, n);
+    text_cat(text, " / TRACK "); int_text((int32_t)track + 1, n); text_cat(text, n);
+    ux_center(8, 2, 224, &FONT_XS, text, UX_MUTED);
+    ux_center(8, 20, 224, &FONT_M, state, ui.seq_notice || sq_p_rec ? UX_AMBER : UX_TEXT);
+    cv_rect(16, 52, 208, 6, UX_RULE);
+    if (bars <= 32)
+        for (i = 1; i < bars; i++) cv_rect(16 + i * 208 / bars, 49, 1, 12, UX_MUTED);
+    if (sq_p_run) {
+        const int32_t x = 16 + (int32_t)sq_p_pos * 207 / len;
+        cv_rect(16, 52, x - 16, 6, sq_p_rec ? UX_AMBER : UX_TEXT);
+        cv_rect(x, 48, 2, 14, UX_AMBER);
+    }
+    text[0] = 0; text_cat(text, "FREE "); int_text((int32_t)seq_free(), n); text_cat(text, n);
+    text_cat(text, "/"); int_text((int32_t)SEQSIZE, n); text_cat(text, n);
+    {
+        char right[16];
+        int_text(bars, right); text_cat(right, "B "); text_cat(right, seq_ui_sig[seq_ui_sel] ? "3/4" : "4/4");
+        ux_caption(text, right);
+    }
+}
+
 static void ux_voice(uint32_t row)     /* PLAY's voice rows: voice mode, unison and spread */
 {
     char text[40];
@@ -474,6 +511,7 @@ static void ux_graph(void)
     else if(ui.page==4) ux_lfo();
     else if(ui.page==5) ux_fx();
     else if(ui.page==6) ux_arp();
+    else if(ui.page==PAGE_SEQ) ux_seq();
     else if(ui.page==0 && ui.row==5) ux_big("PATCH SETTINGS", "VARIATION / CATEGORY", "SAVE TO KEEP PATCH EDITS");
     else if(ui.page==0) ux_voice(ui.row-HOME_VOICE_ROW);
     else ux_global();
@@ -482,6 +520,7 @@ static void ux_graph(void)
 
 static int ux_motion(void)
 {
+    if(ui.page==PAGE_SEQ) return sq_p_run;
     if(ui.page==3 && ui.row<2) return ux_live.active || ux_live.stage[ui.row];
     if(ui.page==1 && ui.row>=4) return cur.values[S1P_MOD_ENV_ON] && ux_live.active;
     if(ui.page==4) return cur.values[ui.row>=2?S1P_LFO2_ON:S1P_LFO1_ON];
@@ -556,6 +595,12 @@ static void ux_draw(uint32_t areas)
         keys[2]=ux_hash(ux_hash(ux_hash(ux_hash(keys[2],shown_cpu),cpu_high),cpu_sheds),ui.ux_last_id);
     keys[2]=ux_hash(ux_hash(ux_hash(keys[2],ext_tempo?ext_tempo:set.tempo),cur_category),ui.status);
     keys[2]=ux_hash(keys[2],set.drone_replace);
+    if(ui.page==PAGE_SEQ) {
+        keys[2]=ux_hash(ux_hash(ux_hash(keys[2],sq_p_pos),(uint32_t)sq_p_run|(uint32_t)sq_p_rec<<1|(uint32_t)ui.seq_notice<<2),
+            (uint32_t)sq_p_count|(uint32_t)sq_p_tcount[seq_track()&3u]<<16);
+        keys[2]=ux_hash(ux_hash(ux_hash(keys[2],seq_ui_sel),seq_ui_bars[seq_ui_sel]),seq_ui_sig[seq_ui_sel]);
+        keys[3]=ux_hash(keys[3],sq_p_bar);
+    }
     keys[3]=ux_hash(ux_hash(keys[3],ui.ref_serial),ui.ux_last_id);
     keys[3]=ux_hash(keys[3],ext_tempo!=0);
     for(i=0;i<4;i++) {

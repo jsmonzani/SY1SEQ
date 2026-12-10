@@ -13,10 +13,11 @@
 #define APP_OVERLOAD                     /* the render ran out of time: fewer voices */
 #define APP_LOG                          /* the development readout: the render's load (fm1_remote.py log) */
 
-/* the store: the settings, and the panel calibration (the platform's). The user patches are not store objects:
- * they fill the flash's data area from PLAT_DATA_LO (bank.h), under these */
-enum { OBJ_SETTINGS, OBJ_PANEL, OBJ_NOBJ };
-#define APP_STORE_MAP {0xFC000u, 0xDC000u}
+/* the store: the settings, the panel calibration (the platform's), and the four sequences (seq.h: one A/B pair of
+ * 4 KiB sectors each, 0x2000 bytes). The user patches are not store objects: they fill the flash's data area from
+ * PLAT_DATA_LO (bank.h, 256 slots, up to 0xA7000), under these */
+enum { OBJ_SETTINGS, OBJ_PANEL, OBJ_SEQ0, OBJ_SEQ1, OBJ_SEQ2, OBJ_SEQ3, OBJ_NOBJ };
+#define APP_STORE_MAP {0xFC000u, 0xDC000u, 0xA7000u, 0xA9000u, 0xAB000u, 0xAD000u}
 
 /* the contract: the platform calls these */
 void app_init(void);

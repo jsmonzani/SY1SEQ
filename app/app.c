@@ -51,6 +51,7 @@ typedef struct {
     uint8_t quad_ch[4];                 /* Circuit Synth 1/2 and MIDI 1/2: 1,2,3,4 */
     quad_part_t quad[4];                /* separate patches/settings from standard and bitimbral */
 } settings_t;
+_Static_assert(sizeof(settings_t) <= 3840u, "settings_t exceeds ST_PAYLOAD_MAX"); // JSM
 static settings_t set;
 enum { LAY_SPLIT, LAY_STEREO, LAY_DOUBLE, LAY_COUNT };
 #define BI_ON (set.bi & 1u)
@@ -125,7 +126,7 @@ static float gain_now;
 #include "ui/live.h"
 
 /* main loop -> audio interrupt: a ring of small events, and a whole patch at a time */
-enum { EV_NOTE_ON, EV_NOTE_OFF, EV_PARAM, EV_PANIC, EV_TEMPO, EV_VOICES, EV_HOLD, EV_DRONE_MODE, EV_MODE, EV_CHANNEL };   /* bits 6..7: part 0..3 */
+enum { EV_NOTE_ON, EV_NOTE_OFF, EV_PARAM, EV_PANIC, EV_TEMPO, EV_VOICES, EV_HOLD, EV_DRONE_MODE, EV_MODE, EV_CHANNEL, EV_SEQ };   /* bits 6..7: part 0..3 */
 typedef struct { uint8_t type, a; int16_t b; } ev_t;
 static ev_t evq[64];
 static volatile uint32_t ev_w, ev_r;
@@ -155,6 +156,7 @@ static void ev_push_to(uint32_t part, uint32_t type, uint32_t a, int32_t b)
     evq[w & 63u].b = (int16_t)b;
     ev_w = w + 1u;
 }
+#include "seq.h"
 
 /* --------------------------------------------- the Circuit's eight knobs --- */
 /* In bitimbral the Circuit Tracks' macro knobs (its factory MIDI template: these controllers) each move the part's
@@ -342,8 +344,9 @@ static void events(void)                 /* audio interrupt */
         s1_synth *const part = PART[e.type >> 6];
         ev_r++;
         switch (e.type & 0x3Fu) {
-        case EV_NOTE_ON: s1_note_on(part, e.a, e.b); break;
-        case EV_NOTE_OFF: s1_note_off(part, e.a); break;
+        case EV_NOTE_ON: s1_note_on(part, e.a, e.b); seq_rec_on(e.type >> 6, e.a, (uint32_t)e.b); break;
+        case EV_NOTE_OFF: s1_note_off(part, e.a); seq_rec_off(e.type >> 6, e.a); break;
+        case EV_SEQ: seq_command(e.a, e.b); break;
         case EV_PARAM: macro_param_set(e.type >> 6, e.a, e.b); break;
         case EV_PANIC: all_off(); break;
         case EV_TEMPO:
@@ -387,11 +390,12 @@ static void midi_event(uint32_t pkt)
             case 0x90u:
                 if (d2) {
                     s1_note_on(part, (int)d1, (int)d2);
+                    seq_rec_on(p, d1, d2);
                     midi_notes++;
                     break;
                 }
                 /* fall through */
-            case 0x80u: s1_note_off(part, (int)d1); break;
+            case 0x80u: s1_note_off(part, (int)d1); seq_rec_off(p, d1); break;
             case 0xB0u:
                 if ((!a_bi && !a_quad) || !macro_cc(p, d1, d2))
                     s1_control_change(part, (int)d1, (int)d2);
@@ -548,6 +552,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     uint32_t pkt, pos = 0;
     int port, pending;
     events();
+    seq_run(n);                          /* the sequencer's clock, by this block's frames */
     pending = plat_midi_in(&pkt, &port);
     for (;;) {
 #if FM1B_MIDI_STAMP
@@ -600,7 +605,9 @@ static struct {
     uint8_t status;
     uint8_t redraw;
     int8_t ux_focus;
-    uint8_t ux_page, ux_row, ux_rows[8], ux_last_id;
+    uint8_t ux_page, ux_row, ux_rows[9], ux_last_id;   /* one row per page, SEQ included */
+    uint8_t rec_down, seq_notice;        /* REC held: 1 pressed, 2 track cleared, 3 sequence cleared; the status line's notice */
+    uint32_t rec_ms, seq_until;
     uint8_t msg_priority;
     uint32_t ref_serial;
 } ui;
@@ -648,7 +655,7 @@ static struct {
     s1_patch cur;
     uint32_t index;
     uint32_t page, row;                  /* where the panel was on it */
-    uint8_t ux_rows[8];
+    uint8_t ux_rows[9];
     uint8_t dirty, category, saved_category;
     int32_t saved_values[S1_NPARAMS];
     char saved_name[S1_NAME_LEN];
@@ -695,7 +702,7 @@ static void part_swap(void)
         set.octave = set.octave_b; set.octave_b = o;
         ui.page = other.page; other.page = page;
         ui.row = other.row; other.row = row;
-        for (i = 0; i < 8u; i++) {
+        for (i = 0; i < 9u; i++) {
             const uint8_t r = ui.ux_rows[i];
             ui.ux_rows[i] = other.ux_rows[i]; other.ux_rows[i] = r;
         }
@@ -743,6 +750,7 @@ static void to_engine(void)
 
 static void patch_select(uint32_t i)
 {
+    seq_cmd(SQC_CLOSE, 0);               /* the notes still held in the sequence end here */
     if (i >= list_count() || !list_has(i))
         i = 0;
     if (i < NFACT)
@@ -880,7 +888,7 @@ static void index_text(uint32_t i, char *b)   /* P03: built in; 012: the user's 
 }
 
 /* ------------------------------------------------------------------ pages --- */
-enum { X_TEMPO = 100, X_VOICES, X_DRONE, X_CATEGORY, X_CPU, X_PEAK, X_SHED, X_RAW, X_DISPLAY, X_BI, X_LAYOUT, X_CHL, X_CHR, X_RANDOM, X_PART, X_LAYER, X_QCH3, X_QCH4, X_OCTAVE, X_NONE = 255 };
+enum { X_TEMPO = 100, X_VOICES, X_DRONE, X_CATEGORY, X_CPU, X_PEAK, X_SHED, X_RAW, X_DISPLAY, X_BI, X_LAYOUT, X_CHL, X_CHR, X_RANDOM, X_PART, X_LAYER, X_QCH3, X_QCH4, X_OCTAVE, X_SEQ, X_SEQLEN, X_SEQSIG, X_NONE = 255 };
 
 static const char *const PNAME[S1_NPARAMS] = {
     "OSC1", "OSC2", "PITCH", "FINE", "TRACK", "MIX", "SYNC", "RING", "PW", "SHIFT",
@@ -935,6 +943,8 @@ static const uint8_t R_FX[][4] = {
 static const uint8_t R_ARP[][4] = {
     {S1P_ARP_ON, S1P_ARP_TYPE, S1P_ARP_OCT_RANGE, S1P_ARP_BEAT},
     {S1P_ARP_GATE, X_TEMPO, X_DRONE, X_NONE}};
+static const uint8_t R_SEQ[][4] = {
+    {X_SEQ, X_SEQLEN, X_SEQSIG, X_NONE}};   /* K1 sequence, K2 bars, K3 meter; REC / PLAY run it */
 enum { GLOBAL_PART, GLOBAL_MODE, GLOBAL_CHANNELS, GLOBAL_SYSTEM, GLOBAL_DIAG };
 static const uint8_t R_GLOBAL[][4] = {
     {X_PART, X_VOICES, X_DRONE, X_OCTAVE},
@@ -947,8 +957,12 @@ static const page_t PAGES[] = {
     {"PLAY", B_HOME, ROWS(R_HOME)},     {"OSC", B_EDIT, ROWS(R_OSC)},   {"FILTER", B_SEL, ROWS(R_FILTER)},
     {"ENV", B_ENV, ROWS(R_ENV)},        {"LFO", B_LFO, ROWS(R_LFO)},    {"EFFECTS", B_FX, ROWS(R_FX)},
     {"ARP", B_ARP, ROWS(R_ARP)},        {"GLOBAL", B_GLO, ROWS(R_GLOBAL)},
+    {"SEQ", B_SEQ, ROWS(R_SEQ)},
 };
 #define NPAGES ((uint32_t)(sizeof PAGES / sizeof PAGES[0]))
+#define PAGE_GLOBAL 7u
+#define PAGE_SEQ 8u
+_Static_assert(NPAGES == 9u, "ui.ux_rows, other.ux_rows and nord.h's titles hold one entry per page");
 
 static const char *const LAYOUT[2] = {"SPLIT", "STEREO"};
 static const char *const BITIMBRAL_PARTS[2] = {"L", "R"};
@@ -956,7 +970,7 @@ static const char *const BITIMBRAL_PARTS[2] = {"L", "R"};
 static uint32_t cell_at(uint32_t page, uint32_t row, uint32_t knob)
 {
     const uint32_t id = PAGES[page].rows[row][knob];
-    if (page != NPAGES - 1u) return id;
+    if (page != PAGE_GLOBAL) return id;
     if ((!MULTI_ON && (row == GLOBAL_CHANNELS || id == X_LAYOUT || id == X_PART)) ||
         (id == X_LAYER && (!BI_ON || QUAD_ON)) ||
         (!QUAD_ON && (id == X_QCH3 || id == X_QCH4))) return X_NONE;
@@ -984,6 +998,7 @@ static void value_text(uint32_t id, int32_t v, char *t)
     case X_BI: s = v == 2 ? "QUAD" : v ? "BITIMB" : "STANDARD"; break;
     case X_LAYOUT: s = LAYOUT[clamp(v, 0, 1)]; break;
     case X_LAYER: s = v ? "ON" : "OFF"; break;
+    case X_SEQSIG: s = v ? "3/4" : "4/4"; break;
     case X_PART: if (!QUAD_ON) s = BITIMBRAL_PARTS[clamp(v, 1, 2) - 1]; break;
     case S1P_OSC1_SHAPE: s = OSC1[v & 3]; break;
     case S1P_OSC2_SHAPE: s = OSC2[clamp(v - 1, 0, 3)]; break;
@@ -1014,6 +1029,9 @@ static const char *cell_name(uint32_t id)
     if (id == X_PART) return "PART";
     if (id == X_LAYER) return "LAYER";
     if (id == X_OCTAVE) return "OCTAVE";
+    if (id == X_SEQ) return "SEQ";
+    if (id == X_SEQLEN) return "BARS";
+    if (id == X_SEQSIG) return "METER";
     if (id == X_QCH3) return "3 CH";
     if (id == X_QCH4) return "4 CH";
     if (QUAD_ON && (id == X_CHL || id == X_CHR)) return id == X_CHL ? "1 CH" : "2 CH";
@@ -1028,6 +1046,9 @@ static int32_t cell_value(uint32_t id)
     if (id == X_PART) return cur_part + 1;
     if (id == X_LAYER) return BI_LAYER;
     if (id == X_OCTAVE) return set.octave;
+    if (id == X_SEQ) return seq_ui_sel;
+    if (id == X_SEQLEN) return seq_ui_bars[seq_ui_sel];
+    if (id == X_SEQSIG) return seq_ui_sig[seq_ui_sel];
     if (id == X_QCH3) return set.quad_ch[2];
     if (id == X_QCH4) return set.quad_ch[3];
     if (id == X_BI) return MODE_VALUE;
@@ -1146,6 +1167,7 @@ static void mode_push(void)              /* the render takes the mode at an even
 static void focus_set(uint32_t part)     /* the panel and the keys follow this part */
 {
     const uint32_t page = ui.page, row = ui.row;
+    if (part != cur_part) seq_cmd(SQC_CLOSE, 0);   /* another track: the held notes end here */
     if (QUAD_ON) quad_focus(part);
     else if (BI_ON && part != cur_part) {
         part_swap();
@@ -1153,7 +1175,7 @@ static void focus_set(uint32_t part)     /* the panel and the keys follow this p
         set_dirty = 1;
         app_say(cur_part ? "PART R" : "PART L", cur.name);
     }
-    if (page == NPAGES - 1u) {
+    if (page == PAGE_GLOBAL) {
         ui.page = page; ui.row = row; ui.redraw = UX_ALL;
     }
 }
@@ -1305,6 +1327,10 @@ static void cell_edit(uint32_t id, int32_t d)
     } else if (id == X_OCTAVE) {
         octave_step(d > 0 ? 1 : -1);
         return;
+    } else if (id == X_SEQ || id == X_SEQLEN || id == X_SEQSIG) {
+        v = seq_edit(id == X_SEQ ? 0u : id == X_SEQLEN ? 1u : 2u, d);
+        if (v < 0)
+            return;
     } else if (id == X_CHL || id == X_CHR || id == X_QCH3 || id == X_QCH4) {
         if (!MULTI_ON || (!QUAD_ON && (id == X_QCH3 || id == X_QCH4))) return;
         const uint32_t part = id == X_CHL ? 0u : id == X_CHR ? 1u : id == X_QCH3 ? 2u : 3u;
@@ -1377,10 +1403,13 @@ static void octave_step(int32_t d)
     app_say("OCTAVE", t);
 }
 
+static uint32_t seq_track(void) { return MULTI_ON ? cur_part : 0u; }   /* the track the panel is on */
+
 static void input(void)
 {
     uint32_t keys, btn = plat_buttons(), k, lit;
     int32_t e;
+    seq_midi_flush();
     touch_poll();
     keys = touch_keys();
     if ((btn & (1u << B_ARP)) && !(ui.btn & (1u << B_ARP))) {
@@ -1404,6 +1433,25 @@ static void input(void)
             app_say("ARP", cur.values[S1P_ARP_ON] ? "ON" : "OFF");
         }
         ui.arp_down = 0;
+    }
+    if ((btn & (1u << B_REC)) && !(ui.btn & (1u << B_REC))) {
+        ui.rec_down = 1;
+        ui.rec_ms = plat_ms();
+    }
+    if (ui.rec_down) {                   /* REC: a tap records (on release); 3 s clears the track, 6 s the sequence */
+        const uint32_t held = plat_ms() - ui.rec_ms;
+        if (ui.rec_down < 2u && held >= 3000u) {
+            ui.rec_down = 2;
+            seq_cmd(SQC_CLEAR_TRACK, (int32_t)seq_track());
+        }
+        if (ui.rec_down < 3u && held >= 6000u) {
+            ui.rec_down = 3;
+            seq_cmd(SQC_CLEAR_ALL, 0);
+        }
+        if (!(btn & (1u << B_REC))) {
+            if (ui.rec_down == 1) seq_cmd(SQC_REC, 0);
+            ui.rec_down = 0;
+        }
     }
     {   /* OCT- and OCT+ together: standard <-> bitimbral. One alone: the octave; in bitimbral a tap puts the panel on
          * part L (OCT-) or R (OCT+), and holding it half a second moves the octave */
@@ -1453,14 +1501,8 @@ static void input(void)
         uint32_t pg;
         if (!(btn & bit) || (ui.btn & bit))
             continue;
-        if (k == B_ARP || k == B_OCTDN || k == B_OCTUP)
+        if (k == B_ARP || k == B_OCTDN || k == B_OCTUP || k == B_REC)
             continue;
-        if (k == B_SEQ) {
-            const int on = !PART[cur_part]->hold;
-            ev_push(EV_HOLD, 0, on);
-            app_say(cur.values[S1P_ARP_ON] ? "HOLD" : "DRONE", on ? "ON" : "OFF");
-            continue;
-        }
         for (pg = 0; pg < NPAGES && PAGES[pg].button != k; pg++) {}
         if (pg < NPAGES) {                   /* a page; again: its next row */
             if (ui.page == pg)
@@ -1474,13 +1516,9 @@ static void input(void)
             ui.redraw = UX_ALL;
         } else if (k == B_SAVE)
             save_patch();
-        else if (k == B_PLAY) {              /* silence */
-            ev_push(EV_PANIC, 0, 0);
-            app_say("ALL NOTES", "OFF");
-        } else if (k == B_REC) {             /* the patch as it was saved */
-            patch_select(cur_index);
-            app_say("REVERT", cur.name);
-        } else
+        else if (k == B_PLAY)                /* the sequencer: start / stop */
+            seq_cmd(SQC_PLAY, 0);
+        else
             app_say("BUTTON", "NOT USED");
     }
     if ((e = plat_enc(EN_PRESET)) != 0) {
@@ -1518,11 +1556,9 @@ static void input(void)
         ui.redraw = UX_ALL;
     ui.keys = keys;
     ui.btn = btn;
-    lit = (btn | 1u << PAGES[ui.page].button) & ~((1u << B_ARP) | (1u << B_SEQ));
+    lit = (btn | 1u << PAGES[ui.page].button) & ~(1u << B_ARP);
     if (cur.values[S1P_ARP_ON])
         lit |= 1u << B_ARP;
-    if (PART[cur_part]->hold)
-        lit |= 1u << B_SEQ;
     {
         const uint8_t status = (uint8_t)((PART[cur_part]->hold ? 2u : 0u) | (cur.values[S1P_ARP_ON] ? 1u : 0u));
         if (ui.status != status) {
@@ -1532,7 +1568,8 @@ static void input(void)
     }
     if (cur_dirty)
         lit |= 1u << B_SAVE;
-    if (MULTI_ON) lit |= 1u << B_PLAY;
+    if (sq_p_run) lit |= 1u << B_PLAY;
+    if (sq_p_rec) lit |= 1u << B_REC;
     if (BI_ON && !QUAD_ON) lit |= 1u << (cur_part ? B_OCTUP : B_OCTDN);
     plat_play_red(!QUAD_ON && BI_ON && cur_part);
     plat_glow(1);
@@ -1848,6 +1885,7 @@ void app_init(void)
     ux_render_generation = ux_wanted_generation = 0;
     ux_track = -1;
     set = (settings_t){0};
+    seq_init();
     loaded = plat_store_load(OBJ_SETTINGS, &set, sizeof set);
     if ((loaded != (int)sizeof set && loaded != (int)SET_V4_BYTES && loaded != (int)SET_V3_BYTES && loaded != (int)SET_V2_BYTES && loaded != SET_LEGACY_BYTES) || set.magic != SET_MAGIC ||
         set.octave < -3 || set.octave > 3 || set.voices < 1u || set.voices > S1_MAX_VOICES || set.tempo < 30u ||
@@ -1952,7 +1990,7 @@ void app_init(void)
             set.octave = set.octave_b; set.octave_b = o;
         }
         ui.page = ui.row = other.page = other.row = 0;
-        for (i = 0; i < 8u; i++)
+        for (i = 0; i < 9u; i++)
             ui.ux_rows[i] = other.ux_rows[i] = 0;
         part_swap();                     /* R's patch and settings into the other part's place: the panel on L */
         patch_select(set.patch);
@@ -1977,7 +2015,7 @@ void app_ui_init(void)
 
 void app_frame(void)
 {
-    static uint32_t last_save, last_stat, midi_seen, midi_at, displayed_tempo, displayed_clock;
+    static uint32_t last_save, last_seq_save, last_stat, midi_seen, midi_at, displayed_tempo, displayed_clock;
     const uint32_t now = plat_ms();
     input();
     speak();
@@ -2057,6 +2095,33 @@ void app_frame(void)
             app_say("CPU FULL", "FEWER VOICES");
         }
     }
+    {                                        /* the sequencer: its notices, and a redraw when what the SEQ page shows moved */
+        static uint32_t seen;
+        const uint8_t notice = sq_p_notice;
+        const uint32_t sig = (uint32_t)sq_p_run | (uint32_t)sq_p_rec << 1 | (uint32_t)sq_p_bar << 2 | (uint32_t)sq_p_count << 12 |
+                             (uint32_t)sq_p_active << 22;
+        if (notice) {
+            sq_p_notice = 0;
+            ui.seq_notice = notice;
+            ui.seq_until = now + 2000u;
+            app_say("SEQ", SEQ_NOTICE[notice < 7u ? notice : 0]);
+            ui.redraw |= UX_GRAPH;
+        }
+        if (ui.seq_notice && now >= ui.seq_until) {
+            ui.seq_notice = 0;
+            ui.redraw |= UX_GRAPH;
+        }
+        if (sig != seen) {
+            if ((seen & 3u) != (sig & 3u) && ann_on()) app_say("SEQ", sq_p_rec ? "RECORDING" : sq_p_run ? "PLAY" : "STOPPED");
+            seen = sig;
+            ui.redraw |= UX_GRAPH | UX_CELLS | UX_FOOT;
+        }
+    }
+    seq_frame();
+    if (seq_any_dirty() && !sq_swap && !sq_p_run && ev_r == ev_w && !ui.keys && !all_voices() && now - last_seq_save >= 5000u) {
+        last_seq_save = now;             /* the flash write stops the sound a moment: only when nothing is going on */
+        seq_save_pending();
+    }
     if (now - last_stat >= 250u) {           /* the footer's numbers, four times a second */
         const uint32_t v = all_voices(), cpu = plat_cpu_pct();
         last_stat = now;
@@ -2131,6 +2196,12 @@ int app_expect(const char *what, int *got)
         *got = set.octave;
     else if (!strcmp(what, "tempo"))
         *got = (int)(ext_tempo ? ext_tempo : set.tempo);
+    else if (!strcmp(what, "seqrun")) *got = sq_p_run;
+    else if (!strcmp(what, "seqrec")) *got = sq_p_rec;
+    else if (!strcmp(what, "seqpos")) *got = sq_p_pos;
+    else if (!strcmp(what, "seqbar")) *got = sq_p_bar;
+    else if (!strcmp(what, "seqcount")) *got = sq_p_count;
+    else if (!strcmp(what, "seqfree")) *got = (int)seq_free();
     else if (!strcmp(what, "hold"))
         *got = PART[cur_part]->hold;
     else if (!strcmp(what, "category"))

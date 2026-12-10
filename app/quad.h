@@ -8,7 +8,7 @@ typedef struct {
     uint32_t index, page, row;
     int32_t saved_values[S1_NPARAMS];
     char saved_name[S1_NAME_LEN];
-    uint8_t ux_rows[8], dirty, category, saved_category;
+    uint8_t ux_rows[9], dirty, category, saved_category;
     uint8_t browse, voices, drone;
     int8_t octave;
 } quad_panel_t;
@@ -35,7 +35,7 @@ static void panel_capture(quad_panel_t *dst)
     dst->dirty = cur_dirty; dst->category = cur_category; dst->saved_category = saved_category;
     for (uint32_t i = 0; i < S1_NPARAMS; i++) dst->saved_values[i] = saved_values[i];
     for (uint32_t i = 0; i < S1_NAME_LEN; i++) dst->saved_name[i] = saved_name[i];
-    for (uint32_t i = 0; i < 8u; i++) dst->ux_rows[i] = ui.ux_rows[i];
+    for (uint32_t i = 0; i < 9u; i++) dst->ux_rows[i] = ui.ux_rows[i];
     dst->browse = set.category; dst->voices = set.voices;
     dst->octave = set.octave; dst->drone = set.drone_replace;
 }
@@ -47,7 +47,7 @@ static void panel_restore(const quad_panel_t *src)
     cur_dirty = src->dirty; cur_category = src->category; saved_category = src->saved_category;
     for (uint32_t i = 0; i < S1_NPARAMS; i++) saved_values[i] = src->saved_values[i];
     for (uint32_t i = 0; i < S1_NAME_LEN; i++) saved_name[i] = src->saved_name[i];
-    for (uint32_t i = 0; i < 8u; i++) ui.ux_rows[i] = src->ux_rows[i];
+    for (uint32_t i = 0; i < 9u; i++) ui.ux_rows[i] = src->ux_rows[i];
     set.category = src->browse; set.voices = src->voices;
     set.octave = src->octave; set.drone_replace = src->drone;
     ui.ref_serial++; ui.redraw = UX_ALL;
@@ -135,7 +135,7 @@ static void quad_enter(void)
             set.voices = q.voices; set.octave = q.octave;
             set.category = q.category; set.drone_replace = q.drone;
             ui.page = ui.row = 0;
-            for (uint32_t i = 0; i < 8; i++) ui.ux_rows[i] = 0;
+            for (uint32_t i = 0; i < 9; i++) ui.ux_rows[i] = 0;
             patch_select(q.patch);
             panel_capture(&quad_panel[p]);
         }

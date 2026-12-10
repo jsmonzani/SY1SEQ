@@ -1,0 +1,12 @@
+--- a/app.c
++++ b/app.c
+@@ -2118,7 +2118,8 @@
+             ui.redraw |= UX_GRAPH | UX_CELLS | UX_FOOT;
+         }
+     }
+-    if (seq_any_dirty() && !sq_p_run && ev_r == ev_w && !ui.keys && !all_voices() && now - last_seq_save >= 5000u) {
++    seq_frame();
++    if (seq_any_dirty() && !sq_swap && !sq_p_run && ev_r == ev_w && !ui.keys && !all_voices() && now - last_seq_save >= 5000u) {
+         last_seq_save = now;             /* the flash write stops the sound a moment: only when nothing is going on */
+         seq_save_pending();
+     }

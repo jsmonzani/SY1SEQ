@@ -25,13 +25,16 @@
 #include "s1_patch.h"
 #include "category.h"
 
-#define BANK_SLOTS 1024u
+#define BANK_SLOTS 256u                  /* 0.4: 1024 before; the flash under 0xA7000 is now the sequences'*/
+#define BANK_ID_SPAN 1024u               /* the list's index range of the user patches stays as it was (MIDI programs, saved
+                                          * selections, FACTORY500_BASE): slots 256 .. 1023 are simply never used */
 #define BANK_REC 256u
 #define BANK_BASE PLAT_DATA_LO
 #define BANK_USED 0xA5u
 #define BANK_PAYLOAD 226u                /* the record's bytes that travel */
 #define BANK_PART 119u                   /* a read's first part (17 groups of 7); the rest is the second */
-_Static_assert(BANK_BASE + BANK_SLOTS * BANK_REC <= 0xDC000u, "the bank must stay under the store's objects");
+_Static_assert(BANK_BASE + BANK_SLOTS * BANK_REC <= 0xA7000u, "the bank must stay under the sequences' store objects");
+_Static_assert(BANK_SLOTS <= BANK_ID_SPAN, "the bank's slots must fit the list's user range");
 
 /* ---------------------------------------------------------------- built in --- */
 #define E 255                            /* a list's end */
@@ -90,7 +93,7 @@ static const struct { const char *name; const uint8_t *set; } FACT[] = {
 /* Community factory sounds live in program flash, after the fixed user-ID range.
  * Keeping these IDs separate preserves old MIDI program numbers and saved selections. */
 #include "presets/factory500.h"
-#define FACTORY500_BASE (NFACT + BANK_SLOTS)
+#define FACTORY500_BASE (NFACT + BANK_ID_SPAN)
 #define FACTORY500_END (FACTORY500_BASE + FACTORY500_COUNT)
 static int factory500_has(uint32_t index) { return index >= FACTORY500_BASE && index < FACTORY500_END; }
 static int user_index(uint32_t index) { return index >= NFACT && index < FACTORY500_BASE; }
