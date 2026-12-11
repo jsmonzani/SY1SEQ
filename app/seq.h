@@ -14,8 +14,7 @@
 
 #define NSEQ 4u
 #define SEQSIZE 478u                     /* 478 * 8 + 8 bytes of header = 3832 <= ST_PAYLOAD_MAX (3840) */
-#define SEQ_STEP 6u                      /* ticks in a 1/16 */
-#define SEQ_MAX_BARS 128u
+#define SEQ_MAX_BARS 255u
 #define SEQ_MAGIC 0x53513031u            /* "SQ01" */
 #define SEQ_DIV 110250u                  /* frames * bpm per tick: 44100 * 60 / 24 */
 #define SEQ_OUT 256u
@@ -33,7 +32,7 @@ _Static_assert(sizeof(seqnote_t) == 8, "seqnote_t must be 8 bytes");
 typedef struct {
     uint32_t magic;
     uint16_t count;     /* notes used in the pool */
-    uint8_t bars;       /* 1 .. 128 */
+    uint8_t bars;       /* 1 .. 255 */
     uint8_t sig3;       /* 0: 4/4 (96 ticks a bar), 1: 3/4 (72) */
     seqnote_t note[SEQSIZE];
 } seq_t;
@@ -73,7 +72,7 @@ static void seq_cmd(uint32_t cmd, int32_t arg) { ev_push_to(0, EV_SEQ, cmd, arg)
 /* -------------------------------------------------------------- playback --- */
 static void seq_midi(uint32_t on, uint32_t track, uint32_t note, uint32_t vel)
 {
-    const uint32_t ch = a_quad ? (set.quad_ch[track] - 1u) & 15u : 0u, w = sq_ow;
+    const uint32_t ch = a_quad ? (set.quad_ch[track] - 1u) & 15u : track & 15u, w = sq_ow;
     if (w - sq_or >= SEQ_OUT)
         return;
     sq_out[w % SEQ_OUT] = on ? (0x09u | (0x90u | ch) << 8 | note << 16 | vel << 24) : (0x08u | (0x80u | ch) << 8 | note << 16);
@@ -230,11 +229,12 @@ static void seq_tick(void)
 {
     sq.gt++;
     if (sq.armed) {
-        if (sq.gt % SEQ_STEP)
-            return;
+        //if (sq.gt % 6u) // 6u = 1/16 sync like ARP does
+        //    return;
+        const uint32_t tpb = seq_cur.sig3 ? 72u : 96u;
         sq.armed = 0;
         sq.run = 1;
-        sq.pos = 0;
+        sq.pos = seq_len(&seq_cur) > 1u ? seq_len(&seq_cur) - tpb : 0; // start at the last bar   /*0;*/
         seq_fire();
         return;
     }
@@ -298,7 +298,8 @@ static void seq_command(uint32_t cmd, int32_t arg)   /* audio interrupt, from th
         break;
     case SQC_REC:                        /* recording: a second press stops; playing: it records on; stopped: it starts on the 1/16 */
         if (sq.rec)
-            seq_stop();
+            //seq_stop();
+            sq.rec = sq.armed = 0; // stop recording, keep playing if it's playing
         else if (sq.run || sq.armed)
             sq.rec = 1;
         else {

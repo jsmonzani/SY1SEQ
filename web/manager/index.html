@@ -1,0 +1,100 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SY1 · Patch Manager</title><meta name="description" content="Explore thousands of Synth1 presets and arrange the 1,024 user slots of your FM-1: add, sort, rename and sync."><link rel="stylesheet" href="manager.css?v=part-settings"><link rel="stylesheet" href="../assets/site.css">
+</head><body data-site-page="manager">
+<a class="site-skip" href="#content">Skip to content</a>
+<header class="site-header"><div class="site-header-inner"><a class="site-brand" href="../" aria-label="SY1 home">SY<span>1</span><span class="brand-caption">VIRTUAL ANALOG<br>FOR THE FM-1</span></a><nav class="site-nav" aria-label="Main navigation"><a href="../"><span class="nav-led" aria-hidden="true"></span>Overview</a><a href="../emu/"><span class="nav-led" aria-hidden="true"></span>Play</a><a href="../editor/"><span class="nav-led" aria-hidden="true"></span>Synth Editor</a><a href="../manager/" aria-current="page"><span class="nav-led" aria-hidden="true"></span>Patch Manager</a><a href="../install/"><span class="nav-led" aria-hidden="true"></span>Install</a><a href="../manual/"><span class="nav-led" aria-hidden="true"></span>Manual</a><a href="../news/"><span class="nav-led" aria-hidden="true"></span>What's new</a><a href="https://github.com/fenderberg/fm1-sy1" class="source-link">Source <span aria-hidden="true">↗</span></a></nav></div></header>
+<main id="content" tabindex="-1"><div id="pm" data-tab="lib">
+<div class="ptabs"><button type="button" id="tab-lib" aria-pressed="true">Library</button><button type="button" id="tab-dev" aria-pressed="false">My FM-1</button></div>
+<div class="panes">
+<section class="pane" id="lib" aria-labelledby="h-lib">
+  <div class="phead">
+    <div class="head"><h2 id="h-lib">Library</h2><span class="count" id="lcount"></span><span class="right">
+      <details class="menu" id="m-about"><summary>About ▾</summary><div class="pop">
+        <p><b id="total-patches">—</b> sounds in <b id="total-banks">—</b> banks to explore, and 1,024 user slots on your FM-1. Find sounds on the left, arrange your FM-1 on the right. Use Sync patch slots to write changes to the patch bank.</p>
+        <p><a href="../library/sy1-community-library.zip" download>Download the full sound library (ZIP)</a>. Includes every original bank and a CSV index with patch names, categories and authors.</p>
+        <p><strong>256 sounds are already inside.</strong> SY1 0.5.0 and later include a factory bank of 256 presets across all 13 categories (0.4.x had 256 in eight, 0.3.0 to 0.4.0 had 500): on the FM-1, turn ALGORITHM left once from ALL to FACTORY. No transfer needed. <a href="../library/factory500.zip" download>Download the selection</a> · <a href="../library/factory500-credits.txt">Full credits</a></p>
+        <p>The manager suggests one of 13 categories from the patch name. Choose a different category in My FM-1. The FM-1 uses the same 13 categories from 0.5.0 on, and saving a patch on its panel keeps the category you choose there.</p>
+        <p>Collection source: <a href="https://archive.org/details/synth1_202202">Internet Archive</a> · compilation credited to techno-addicts. Bank authors retain their own terms. <a href="../library/CREDITS.md">Collection credits</a></p>
+      </div></details>
+      <details class="menu" id="m-imp"><summary>Import ▾</summary><div class="pop">
+        <p>Bring your own Synth1 collection: .sy1 files, bank ZIPs or a ZIP of banks. You can also drop them on this page. Imports stay on your computer.</p>
+        <button type="button" id="pick">Choose files…</button><button type="button" id="pickdir">Choose a folder…</button>
+      </div></details>
+      <button type="button" id="edit-patch" disabled>Edit patch</button>
+      <button type="button" class="primary" id="add" disabled>Add to FM-1 →</button></span></div>
+    <input type="file" id="files" multiple accept=".sy1,.zip" hidden><input type="file" id="dir" webkitdirectory multiple hidden>
+    <div class="pbar">
+      <input type="search" id="search" placeholder="Search name or bank…  ( / )" autocomplete="off" aria-label="Search the library">
+      <select id="bank" aria-label="Bank"><option value="">All banks</option></select>
+      <select id="lsort" aria-label="Sort the library"><option value="bank">Sort: Bank order</option><option value="name">Sort: Name A–Z</option><option value="cat">Sort: Character</option></select>
+    </div>
+    <div class="chips" id="lchips"></div>
+    <p id="import-status" role="status" class="muted" hidden></p>
+    <details id="bank-info" hidden><summary>About this bank · credits and original notes</summary><p id="bank-credit"></p><a id="bank-download" download>Download original bank ZIP</a><pre id="bank-notes"></pre></details>
+  </div>
+  <div class="plist" id="llist" tabindex="0" aria-label="Library sounds"><div></div></div>
+  <div class="pairbar" id="pairbar" hidden><span class="tl">L</span> <b id="pairname"></b> <span class="muted">▶ plays others as R with it</span><button type="button" id="pairadd" disabled>Add pair</button><button type="button" class="quiet" id="pairoff" aria-label="Stop pairing">✕</button></div>
+  <p class="pfoot muted"><span id="preview-status" role="status">▶ plays a sound here in the page. ↑ ↓ and Space audition quickly.</span></p>
+</section>
+
+<section class="pane" id="dev" aria-labelledby="h-dev">
+  <div class="phead">
+    <div class="head"><h2 id="h-dev">My FM-1</h2><span class="count" id="dcount"></span><span class="right">
+      <details class="menu" id="m-arr"><summary>Arrange ▾</summary><div class="pop">
+        <p>Reorders the real slots. Nothing is written until you sync.</p>
+        <button type="button" data-arr="gaps">Close gaps</button>
+        <button type="button" data-arr="cat">Group by character, then A–Z</button>
+        <button type="button" data-arr="name">Sort everything A–Z</button>
+        <button type="button" data-arr="bank">Group by bank</button>
+        <button type="button" data-arr="clear" class="danger">Remove everything</button>
+      </div></details>
+      <details class="menu" id="m-sets"><summary>Slot layouts ▾</summary><div class="pop">
+        <p>A layout saves the patch slots. Load one to stage it, or export it as a backup file.</p>
+        <div id="setlist"></div>
+        <div class="save"><input type="text" id="setname" placeholder="Name this layout" aria-label="Set name" maxlength="40"><button type="button" id="setsave">Save</button></div>
+        <button type="button" id="setimport">Import a set file…</button><input type="file" id="setfile" accept=".json,application/json" hidden>
+      </div></details></span></div>
+    <div class="connection-strip" id="connection" data-state="disconnected"><span class="signal-led" aria-hidden="true"></span><span id="connection-label">FM-1 NOT CONNECTED</span><span id="status" role="status" class="muted">Connect by USB. Use Chrome or Edge and allow MIDI when asked.</span><button type="button" class="primary" id="connect">Connect to the FM-1</button></div>
+    <div class="parts" id="parts" aria-label="Live FM-1 settings" hidden>
+      <p class="live-note"><strong>Live settings</strong> · Mode, routing and part assignments apply immediately. Changing mode, routing or layering stops notes.</p>
+      <span class="seg" role="group" aria-label="Mode"><button type="button" data-mode="0">Standard</button><button type="button" data-mode="1">Bitimbral</button><button type="button" data-mode="2" hidden>Quad</button></span>
+      <span class="seg" id="layoutseg" role="group" aria-label="Audio routing"><button type="button" data-layout="0">Split</button><button type="button" data-layout="1">Stereo</button><button type="button" data-layout="2" title="Every note plays both parts">Double</button></span>
+      <button type="button" id="layer" aria-pressed="false" hidden>Layer notes</button>
+      <span id="part-routing" class="part-routing" hidden></span>
+      <span id="partinfo" class="partinfo"></span>
+      <form id="quadchannels" hidden aria-label="MIDI receive channels">
+        <label><span>1 · Synth 1</span> <input id="qch0" type="number" min="1" max="16" required></label>
+        <label><span>2 · Synth 2</span> <input id="qch1" type="number" min="1" max="16" required></label>
+        <label><span>3 · MIDI 1</span> <input id="qch2" type="number" min="1" max="16" required></label>
+        <label><span>4 · MIDI 2</span> <input id="qch3" type="number" min="1" max="16" required></label>
+        <button id="quadapply" type="submit">Apply channels</button>
+        <button id="channelreset" type="button" hidden>Discard channel edits</button>
+        <span id="channelstatus" role="status"></span>
+      </form>
+    </div>
+    <p id="legacy" class="notice" hidden>This FM-1 runs an older SY1 that cannot send its patches back. You can add and remove sounds; update SY1 to reorder, rename, sort and save sets.</p>
+    <div class="cap" aria-hidden="true"><i id="capfill"></i></div>
+    <div class="slotmap" id="map" aria-label="Map of all 1,024 slots"></div>
+    <div class="maplabel"><span>001</span><span>Each square is a slot. Click one to jump to it.</span><span>1024</span></div>
+    <div class="pbar">
+      <input type="search" id="dq" placeholder="Filter my FM-1…" autocomplete="off" aria-label="Filter slots">
+      <label class="chip"><input type="checkbox" id="dempty"> Show empty slots</label>
+      <label class="chip"><input type="checkbox" id="dpend"> Changes only</label>
+    </div>
+    <div class="chips" id="dchips"></div>
+  </div>
+  <div class="selbar" id="selbar">
+    <b id="selcount"></b>
+    <span id="movebox"><label for="moveto">Move to slot</label> <input type="number" id="moveto" min="1" max="1024" value="1"> <button type="button" id="move">Move</button></span>
+    <button type="button" id="remove">Remove</button><button type="button" class="quiet" id="desel">Clear selection</button>
+  </div>
+  <div class="plist" id="dlist" tabindex="0" aria-label="FM-1 slots"><div></div></div>
+</section>
+</div>
+
+<div class="syncbar">
+  <div class="what"><span id="syncmsg"></span><progress id="progress" max="1" value="0" hidden></progress><span id="result" role="status"></span></div>
+  <div class="acts"><button type="button" id="undo" disabled>Undo</button><button type="button" id="discard" disabled>Discard all</button><button type="button" id="cancel" hidden>Stop</button><button type="button" class="primary" id="sync" disabled>Sync patch slots</button></div>
+</div>
+<div id="toast" role="status" hidden></div>
+</div></main><script type="module" src="app.js?v=synth-editor"></script><footer class="site-footer"><div><a class="footer-wordmark" href="../">SY1</a><span>A little hardware. A lot of possibility.</span></div><p>v2.0 · Code: MIT · <a href="../library/CREDITS.md">Preset credits</a></p></footer>
+</body></html>

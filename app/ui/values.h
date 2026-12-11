@@ -123,15 +123,15 @@ static const char *ux_label(uint32_t id)
     switch (id) {
     case S1P_FILTER_FREQ: return "CUTOFF";
     case S1P_FILTER_AMOUNT: return "ENV AMT";
-    case S1P_AMP_DECAY: case S1P_FILTER_DECAY: return "D.TAU";
-    case S1P_AMP_RELEASE: case S1P_FILTER_RELEASE: return "R.TAU";
-    case S1P_MOD_ENV_DECAY: return "M.TAU";
+    case S1P_AMP_DECAY: case S1P_FILTER_DECAY: return "DECAY"; // JSM
+    case S1P_AMP_RELEASE: case S1P_FILTER_RELEASE: return "RELEASE"; // JSM
+    case S1P_MOD_ENV_DECAY: return "M.DEC"; // JSM
     case X_CPU: return "CPU";
     case X_PEAK: return "PEAK";
     case X_SHED: return "LIMITS";
     case X_RAW: return "RAW";
     case X_TEMPO: return "INT BPM";
-    case S1P_POLYPHONY: return "PATCH POLY";
+    case S1P_POLYPHONY: return "POLY"; // JSM
     case S1P_UNISON_VOICES: return "COPIES";
     default: return cell_name(id);
     }

@@ -4,19 +4,22 @@
 
 #include "display.h"
 
-/* Fit with the actual proportional font widths, reserving room for the ellipsis. */
+/* JSM crop  actual proportional font widths, reserving room for the ellipsis. */
 static void ux_fit(char *out, uint32_t cap, const char *text, const felucca_font_t *font, int32_t width)
 {
+    if (!out || cap == 0)
+        return;
+
     uint32_t n = 0;
-    while (text[n] && n + 1u < cap) {
+    while (text && text[n] && n + 1u < cap) {
         out[n] = text[n];
         n++;
     }
     out[n] = 0;
-    if (ux_display_width(font, out) <= width)
-        return;
-    while (n && ux_display_width(font, out) + ux_display_width(font, "...") > width) out[--n] = 0;
-    if (n + 3u < cap) text_cat(out, "...");
+
+    while (n > 0 && ux_display_width(font, out) > width) {
+        out[--n] = 0;
+    }
 }
 
 static void ux_center(int32_t x, int32_t y, int32_t width, const felucca_font_t *font,
@@ -68,13 +71,14 @@ static void ux_indicator(uint32_t id, int32_t x, uint16_t color)
         for (i = 0; i < 8; i++) {
             const int lit = ux_centered(id) && cell_value(id)==64 ? 0 : ux_discrete(id) ? i == segment : ux_centered(id) ?
                 (segment >= 4 ? i >= 4 && i <= segment : i < 4 && i >= segment) : i * 127 < norm * 8;
-            cv_rect(x + i * 6, 29, 4, 5, lit ? color : UX_RULE);
+            cv_rect(x + i * 6, 29+3 /*JSM*/, 4, 5, lit ? color : UX_RULE);
         }
         if (ux_centered(id)) cv_rect(x + 23, 26, 1, 11, UX_MUTED);
     }
     if (id < S1_NPARAMS || id == X_CATEGORY) {
         const int32_t saved = ux_norm_value(id, id == X_CATEGORY ? saved_category : saved_values[id]);
-        cv_rect(x + saved * 46 / 127, 35, 2, 4, UX_MUTED);
+        // cv_rect(x + saved * 46 / 127, 35, 2, 4, UX_MUTED);
+        cv_rect(x + saved * 46 / 127, 29+2, 2, 7, UX_MUTED); // mini marker JSM 
     }
 }
 
@@ -176,7 +180,8 @@ static void ux_controls(void)
         }
         if (c) cv_rect(x, 5, 1, 70, UX_RULE);
         if (id == X_NONE) { ux_center(x, 42, 60, &FONT_S, "--", UX_MUTED); continue; }
-        ux_center(x + 3, 7, 54, &FONT_XS, ux_label(id), active ? UX_AMBER : UX_MUTED);
+        //ux_center(x + 3, 7, 54, &FONT_XS, ux_label(id), active ? UX_AMBER : UX_MUTED);
+        ux_center(x + 3, 7, 54, &FONT_M, ux_label(id), active ? UX_AMBER : UX_MUTED); //JSM draw big
         ux_indicator(id, x + 7, color);
         ux_value(id, cell_value(id), text, &unit);
         const felucca_font_t *font = ux_display_width(&FONT_M,text) <= 52 ? &FONT_M :

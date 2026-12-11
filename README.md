@@ -1,4 +1,15 @@
-# SY1
+# 
+# SY1SEQ
+
+An extension of SY1. Non official. Use at your own risk.
+- 4 tracks free timing sequencer. 4 sequences are saved.
+- REC starts at the last bar
+- Larger labels
+- Fewer patches in bank: 256 instead of 1024 
+
+---
+
+SY1
 
 **Version 1.0.0** · [What's new](https://fenderberg.github.io/fm1-sy1/news/)
 

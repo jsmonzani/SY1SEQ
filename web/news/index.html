@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SY1: What&#x27;s new</title>
+<meta name="description" content="What&#x27;s new for SY1, a firmware for the M-VAVE FM-1.">
+<style>
+/* paper and ink: warm white paper, ink-blue type, vermilion for what is played, mustard for asides; a shade of the
+   paper for code and callouts (CTL-1's; a firmware may restyle its site) */
+:root {
+  --paper: #fbf8f1; --sheet: #efe9dc; --rule: #ddd4c2; --ink: #1e2b5a; --muted: #5d6585;
+  --hot: #e5482e; --hot-t: #f8d3c9; --cool: #d9a21b; --cool-t: #f5e4b8;
+  --hot-ink: #c23a22;                                 /* the vermilion as text: 4.5:1 on the paper */
+  color-scheme: light;
+}
+body {
+  background: var(--paper); color: var(--ink); margin: 0;
+  font: 400 17px/1.6 "Helvetica Neue", Helvetica, Arial, sans-serif;
+  padding-inline: 16px; padding-block: 32px 64px;
+}
+main { max-width: 46rem; margin: 0 auto; }
+.page > .site { max-width: 46rem; margin-inline: auto; }
+main:focus { outline: none; }
+h1, h2, h3 { font-family: inherit; text-wrap: balance; line-height: 1.2; }
+h1 { font-size: 2.2rem; font-weight: 700; margin: 0 0 .4rem; letter-spacing: .02em; }
+h2 { font-size: 1.3rem; font-weight: 700; margin: 3rem 0 .8rem; padding-top: .8rem; border-top: 2px solid var(--ink); }
+h2 .num { color: var(--hot); margin-right: .5em; font-variant-numeric: tabular-nums; }
+h3 { font-size: 1.1rem; font-weight: 700; margin: 2rem 0 .5rem; }
+p, li { max-width: 65ch; }
+p { margin: 0 0 1rem; }
+ul, ol { padding-left: 1.3rem; margin: 0 0 1rem; }
+li { margin: .2rem 0; }
+li::marker { color: var(--hot); }
+strong { font-weight: 700; }
+a { color: var(--ink); text-decoration-color: var(--hot); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+a:hover { background: var(--hot-t); }
+:focus-visible { outline: 3px solid var(--hot-ink); outline-offset: 2px; }
+.skip { position: absolute; left: 16px; top: -100px; background: var(--ink); color: var(--paper); padding: 8px 14px; border-radius: 0 0 6px 6px; z-index: 1; }
+.skip:focus { top: 0; }
+code, pre { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .86em; }
+code { background: var(--sheet); padding: .08em .35em; border-radius: 3px; }
+pre { background: var(--sheet); border-radius: 6px; padding: 14px 16px; overflow-x: auto; line-height: 1.45; margin: 0 0 1.2rem; }
+pre code { background: none; padding: 0; font-size: inherit; }
+hr { display: none; }
+.table { overflow-x: auto; margin: 0 0 1.3rem; }
+table { border-collapse: collapse; width: 100%; font-size: .95rem; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; vertical-align: top; padding: .45rem .7rem .45rem 0; border-bottom: 1px solid var(--rule); }
+th { font-weight: 700; text-transform: uppercase; letter-spacing: .06em; font-size: .78rem; color: var(--muted); border-bottom: 2px solid var(--ink); }
+td:first-child { white-space: nowrap; }
+.lede { margin-bottom: 1.6rem; }
+.status { background: var(--sheet); border-radius: 6px; padding: 12px 16px; }
+.status p { margin: 0; }
+.site { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem 1.2rem; margin: 0 0 1.6rem; padding-bottom: .5rem; border-bottom: 2px solid var(--ink); }
+.site .home { font-size: 1.1rem; font-weight: 700; letter-spacing: .04em; color: var(--ink); text-decoration: none; }
+.site .home:hover { color: var(--hot-ink); background: none; }
+.site nav { margin-left: auto; display: flex; flex-wrap: wrap; gap: .2rem 1rem; font-size: .92rem; }
+.site nav a { color: var(--ink); text-underline-offset: 3px; }
+.site nav a[aria-current] { text-decoration: none; color: var(--hot-ink); }
+a.home { color: inherit; text-decoration: none; }
+a.home:hover { background: none; color: var(--hot-ink); }
+main > a.home { display: inline-block; font-size: .9rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0 0 .4rem; }
+.callout { border-left: 4px solid var(--cool); background: var(--cool-t); padding: 10px 16px; margin: 0 0 1.2rem; max-width: 65ch; border-radius: 0 6px 6px 0; }
+.callout p { margin: 0; }
+details { background: var(--sheet); border-radius: 6px; padding: 0 16px; margin: 0 0 1.2rem; }
+details > summary { cursor: pointer; padding: 10px 0; }
+details[open] > summary { margin-bottom: .4rem; }
+details > :last-child { margin-bottom: 1rem; }
+.swatch { display: inline-block; width: .7em; height: .7em; margin-right: .4em; vertical-align: .02em; }
+nav.contents ol { columns: 2 14rem; column-gap: 2rem; padding-left: 1.3rem; }
+.figs { display: flex; flex-wrap: wrap; gap: 20px; margin: .4rem 0 1.6rem; }
+figure { margin: 0; flex: 0 1 auto; }
+figure img { display: block; max-width: 100%; height: auto; }
+figure.shot img { width: 300px; image-rendering: pixelated; border-radius: 4px; box-shadow: 0 0 0 1px var(--rule); }
+figure.wide { flex-basis: 100%; }
+figure.wide img { width: 100%; }
+figcaption { color: var(--muted); font-size: .88rem; margin-top: .4rem; max-width: 300px; }
+figure.wide figcaption { max-width: none; }
+nav.contents li { break-inside: avoid; }
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+</style>
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body data-site-page="news">
+<a class="site-skip" href="#content">Skip to content</a>
+<header class="site-header"><div class="site-header-inner"><a class="site-brand" href="../" aria-label="SY1 home">SY<span>1</span><span class="brand-caption">VIRTUAL ANALOG<br>FOR THE FM-1</span></a><nav class="site-nav" aria-label="Main navigation"><a href="../"><span class="nav-led" aria-hidden="true"></span>Overview</a><a href="../emu/"><span class="nav-led" aria-hidden="true"></span>Play</a><a href="../editor/"><span class="nav-led" aria-hidden="true"></span>Synth Editor</a><a href="../manager/" target="_blank" rel="noopener"><span class="nav-led" aria-hidden="true"></span>Patch Manager</a><a href="../install/"><span class="nav-led" aria-hidden="true"></span>Install</a><a href="../manual/"><span class="nav-led" aria-hidden="true"></span>Manual</a><a href="../news/" aria-current="page"><span class="nav-led" aria-hidden="true"></span>What's new</a><a href="https://github.com/fenderberg/fm1-sy1" class="source-link">Source <span aria-hidden="true">↗</span></a></nav></div></header>
+
+<div class="page">
+<main id="content" tabindex="-1">
+<a class="home" href="../">SY1</a>
+<h1>What's new</h1>
+<p>What changed in each version of SY1, newest first. Installing a new version keeps your user slots, patches and settings. Older firmware packages are on the <a href="https://github.com/fenderberg/fm1-sy1/releases">releases page</a>.</p>
+<h2 id="version-1-0-0-2026-11-21">Version 1.0.0 — 2026-11-21</h2>
+<p><strong>SY1 1.0: one synth, two or four. QUAD plays four sounds at once, made for the Circuit Tracks.</strong></p>
+<ul><li><strong>QUAD: four parts at once.</strong> GLO → MODE now has three modes: Standard (one sound, all MIDI channels), Bitimbral (two parts, L and R) and QUAD (four parts). In QUAD, parts 1–4 listen on channels 1–4 by default: the Circuit Tracks' Synth 1, Synth 2, MIDI 1 and MIDI 2. Each part has its own patch, arp, Hold/Drone, effects, octave and voice limit, and QUAD remembers its own four sounds and settings.</li><li><strong>Split left and right.</strong> With routing on Split, QUAD sends parts 1+2 to the left output and parts 3+4 to the right, effects included, so the two groups arrive on separate mixer channels, such as the Circuit Tracks' two inputs.</li><li><strong>All of the Circuit's macro knobs.</strong> In QUAD the synth tracks' macro knobs 1–8 (CC 80–87) and the MIDI tracks' knobs (CC 1, 2, 5, 11, 71, 74, 12, 13) each move the sound their label names. The manual lists every controller.</li><li><strong>Circuit MIDI tracks: knobs 5–8 fixed.</strong> 0.5.0 had swapped their controllers, so FILTER FREQ, RESONANCE, MODULATION and FX moved the wrong things. They are 71, 74, 12 and 13 again, as measured on a Circuit Tracks with its factory MIDI template.</li><li><strong>Tighter timing.</strong> The audio block is half as long (128 frames, 2.9 ms instead of 5.8 ms), so notes and knobs respond sooner. Parts that are not playing stay on the external MIDI clock's grid, so they come in on the beat when you switch to them or to QUAD. The knobs' glide keeps the same speed.</li><li><strong>Clearer settings.</strong> The GLO pages show which settings belong to the mode, the part and the patch.</li><li>The Patch Manager shows QUAD when the firmware supports it: four play buttons per slot, Split/Stereo, and four MIDI channel fields.</li><li>The hardware log (<code>fm1_remote.py log</code>) counts MIDI notes, clock and late messages per input: USB and the TRS jack.</li></ul>
+<p>Your user slots, patches and settings are kept by the update.</p>
+<h2 id="version-0-5-0-2026-11-18">Version 0.5.0 — 2026-11-18</h2>
+<p><strong>A new factory bank: 256 presets, a cross-section of all 13 sound categories.</strong></p>
+<ul><li><strong>New factory presets.</strong> F001–F256 are a fresh selection from the 27 community banks: 211 of the 256 were not in the 0.4 bank. They cover all 13 categories of the Patch Manager: 22 each of Bass, Pad, Lead, Keys, Pluck, Arp, Drums and Strings, 21 each of Brass, Organ and FX, 9 Vocal and 8 Other, numbered in that order. A preset is only included when its sound agrees with the category its name gives, and at most two come from one name series (VOICES 001, 002 ...), so no category is filled with variations of one sound.</li><li><strong>13 categories on the FM-1</strong>, the same as in the Patch Manager: BASS, PAD, LEAD, KEYS, PLUCK, ARP, DRUMS, STRINGS, BRASS, ORGAN, VOCAL, FX and OTHER. ALGORITHM steps through them in that order, then USER and FACTORY; the category on PLAY / SPREAD (KNOB4) follows the same order. Categories the manager writes into user slots (DRUMS to VOCAL) are now kept on the FM-1 instead of being guessed again from the name. Patches without a category are sorted by the manager's own naming rules: "Strings" is STRINGS now, "FM Bell" PLUCK, an organ ORGAN. A browser filter saved on USER or FACTORY stays on it after the update.</li><li>The Firmware Hub card shows the NORD Play screen enlarged three times pixel for pixel, readable at the card's size, instead of the small GREEN LCD screenshot.</li><li>GLO → PART, KNOB3 (RANDOM) browses eight variations of the active sound, including any unsaved edits. Each part has its own starting sound. Turn back to BASE to restore it, or press SAVE to keep a variation.</li><li>MIDI from USB and the TRS jack keeps its timing inside each audio block (fm1-base's <code>midi_stamp</code>), and the voices' age counter no longer wraps around after long sessions.</li><li>Correct the Circuit Tracks' default MIDI template mapping for knobs 5–8: CC12 is cutoff, CC13 resonance, CC71 modulation and CC74 FX. Previously the modulation knob swept the cutoff and the FX knob changed resonance. The browser demo and manual now use the same physical knob order. <em>This was a mistake, undone in 1.0.0: the Circuit's MIDI tracks send 71, 74, 12, 13 on knobs 5–8.</em></li></ul>
+<h2 id="version-0-4-2-2026-11-17">Version 0.4.2 — 2026-11-17</h2>
+<p><strong>Two sounds at once, for everyone, and a GLO page with nothing of the patch on it.</strong></p>
+<ul><li><strong>GLO is now GLOBAL: only settings that are not part of the patch.</strong> The patch's voice settings (poly, mono or legato, portamento, bend range, unison, polyphony) and its category moved to PLAY (HOME), subpages 3 to 5; CAT is on PLAY / SPREAD, KNOB4. GLOBAL has four subpages: PART (the part's voice limit, the tempo and the Drone mode, on the same knobs as before), BITIMBRAL, DISPLAY and DIAGNOSTIC.</li><li>The website, the manual and the README present <strong>bitimbral mode</strong> as a feature of its own: layer two patches (DOUBLE), send two sounds to the two outputs (SPLIT), or play two tracks of any DAW, groovebox or sequencer on MIDI channels 3 and 4. The Novation Circuit Tracks remains a perfect match, not a requirement. The browser demo is now the bitimbral demo.</li><li>CI runs every simulator script (basic, performance, nord-preview, ux, display, factory, bitimbral), not only basic; two scripts that had fallen behind the 0.4.0 and 0.4.1 changes are up to date again. A UX review workflow rebuilds the screen gallery in the simulator.</li></ul>
+<h2 id="version-0-4-1-2026-11-17">Version 0.4.1 — 2026-11-17</h2>
+<p><strong>A factory bank you can browse by category: 256 presets, shared out nearly evenly.</strong></p>
+<ul><li>The factory bank holds <strong>256 presets</strong> instead of 500: 35 Bass, 35 Pad, 34 Lead, 34 Keys, 34 Pluck, 34 Arp, 34 FX and 16 Other. The old bank had 100 Bass and 100 Pad against 30 FX.</li><li>A preset is only included when its name and its sound agree on the category: a pad swells or lingers, a pluck decays quickly without sustain, an arpeggio has the arpeggiator on, a bass starts at once. Names that point two ways ("Kick Bass", "909 Snare w/o Noise"), init and test patches and closed or silent sounds are left out, and at most two of one name series are taken. Other holds only recognisable instruments: drums, brass, sax, flute, horns, chords. The rules are in <code>tools/factory_pick.mjs</code>; every preset renders audible, finite audio.</li><li>Factory presets are numbered <strong>F001–F256</strong>. A part that was on F257–F500 starts on the first patch. User slots, settings and the 1,024 user patches are untouched.</li></ul>
+<h2 id="version-0-4-0-2026-11-17">Version 0.4.0 — 2026-11-17</h2>
+<p><strong>Bitimbral: two sounds at once, made for the Novation Circuit Tracks.</strong></p>
+<ul><li><strong>Two parts, L and R</strong>, each with its own patch, arpeggiator, HOLD/Drone and effects. Part R renders on the FM-1's second processor core, so each part has the voices one SY1 had. An FM-1 whose second core does not run plays both on one. Standard mode is SY1 as before and does not use the second core.</li><li><strong>OCT- and OCT+ together</strong> switch between standard and bitimbral. In bitimbral a tap on OCT- or OCT+ puts the panel and the keys on L or R (its light on; PLAY green for L, red for R); holding one moves the octave.</li><li><strong>Output: SPLIT</strong> (L left, R right, each mono, for two inputs of a mixer or the Circuit), <strong>STEREO</strong>, or <strong>DOUBLE</strong> (every note plays both patches). GLO's new last subpage has the mode, the output and the parts' MIDI channels (3 and 4 to begin with, the Circuit Tracks' MIDI tracks).</li><li><strong>The Circuit's eight macro knobs</strong> move what their labels say (controllers 1, 2, 5, 11, 71, 74, 12, 13), from the patch as it is in the knob's middle, gliding, with the knob, its parameter and value on the screen.</li><li><strong>The arpeggiator steps on the MIDI clock</strong>, counted from Start, instead of following a measured tempo.</li><li>Each part keeps its own category, octave, VOICES limit, Drone mode and panel page; the tempo is shared.</li><li>Settings grow from 16 to 24 bytes; older settings load as they are. An older SY1 installed over this one starts with default settings (the patches stay).</li><li><code>tools/sy1_send.py</code> asks again when an answer is lost over USB.</li><li><strong>The Patch Manager knows the parts.</strong> A strip switches Standard/Bitimbral and the output; L and R buttons on every slot make the FM-1 play it on that part, any of the 1,024 (a program change reaches only the first 120); the slot map rings part L green and R red. In the library, <strong>L</strong> pairs a sound as part L and ▶ then plays others as part R with it in the browser synth; <strong>Add pair</strong> stages both side by side.</li><li>SysEx: 08's answer adds the parts' channels and the user slots they play; new <strong>09</strong> makes a part play a user slot. The 03 answer's features byte announces both (bit 1), so an older SY1 never receives them.</li></ul>
+<p>Validation: <code>make test</code>, <code>make test-app</code>, the simulator scripts with the new <code>app/tests/bitimbral.txt</code> (mode, parts, channels, outputs, knobs, lights, clock). On one FM-1: the load of two parts on two cores and on one, the mode switch, the part switch and the channel routing. <strong>Not yet on the FM-1:</strong> DOUBLE, the knobs with a real Circuit, the arpeggiator against a real clock, and a long run of the second core.</p>
+<p><strong>The Patch Manager becomes a librarian for the FM-1's 1,024 user slots.</strong></p>
+<ul><li>Two panes: the library on the left, <strong>My FM-1</strong> on the right, with a map of all 1,024 slots coloured by character. Add sounds by drag or button, drag slots to reorder, rename, set a character, remove, close gaps, sort A–Z, group by character or bank.</li><li>Every edit is staged in the browser with undo. The sync bar lists what will change; <strong>Sync</strong> writes only the changed slots, each acknowledged, and can be stopped or retried. Removing patches asks first.</li><li><strong>Sets</strong> save whole layouts in the browser, with file export and import, and an automatic backup of the old layout before a sync that moves, changes or removes patches.</li><li>Preview plays inside the page through a hidden browser synth instead of a new tab; arrow keys and Space audition quickly. The library shows which sounds are already on the FM-1 and in which slot.</li><li>Firmware: new read-only SysEx command <code>07</code> returns a slot's whole record in two parts, so the manager can move and back up any patch, including ones saved on the FM-1. The manager detects an FM-1 without it (0.3.1 and earlier) and then only adds and removes.</li></ul>
+<p>Validation so far: library, record and layout checks in <code>host/library_test.mjs</code>; the manager in Chrome against a simulated FM-1 (<code>host/manager_browser_test.mjs</code>). <strong>Not yet done:</strong> the firmware change and its new check in <code>host/app_test.c</code> have not been compiled or run, and nothing was tested on a physical FM-1.</p>
+<h2 id="version-0-3-1-2026-11-16">Version 0.3.1 — 2026-11-16</h2>
+<ul><li>Assign SY1 its own project prefix 51: package and full USB identity <strong>FM-1_51000301</strong>, replacing the prefix 47 range already used by FRASIL. The fm1-base submodule is unchanged.</li><li>Add the root <code>fmhub.json</code> with the current synth description, maker name, emulator, Patch Manager, manual, square GREEN LCD screenshot and preset rights declaration.</li><li>Keep all 500 factory presets, eight original sounds, user-slot IDs and saved settings from 0.3.0.</li><li>Update the release, website and documentation, and record the hub requirements and physical test status in <code>docs/FIRMWARE-HUB.md</code>.</li></ul>
+<p>Validation: release package identity and embedded Felucca loader checked; hub metadata, image and original preset readmes checked. The exact release package was installed from official V15 and Dinghy 0.5 on one physical FM-1; leaving SY1 for Dinghy and V15 worked. The full identity and factory F001/F500 browsing were confirmed after both installs. All 513 existing user patches and settings were backed up, restored and read back byte for byte; the final public firmware retained the count and selected patch and reported no crash.</p>
+<h2 id="version-0-3-0-2026-11-16">Version 0.3.0 — 2026-11-16</h2>
+<p><strong>500 community presets are included in the firmware and browser synth, ready from first boot.</strong></p>
+<ul><li>Factory 500 is a separate, read-only bank in program flash: <strong>F001–F500</strong>. From ALL, turn ALGORITHM left once to FACTORY, then browse with PRESETS. The eight original sounds remain.</li><li>All <strong>1,024 user slots</strong> remain available. Existing user records, slot numbers, MIDI program numbers and saved selections are preserved. SAVE makes an editable user copy; erasing user patches leaves the factory bank available.</li><li>500 distinct parameter sets from all 27 redistributable website banks, balanced as 100 Bass, 100 Pad, 90 Lead, 80 Keys, 50 Pluck, 40 Arp, 30 FX and 10 Other. Every selection renders audible, finite audio in a two-second four-note host test. Maximum pre-limiter peak: 3.43. This is automated curation and testing, not individual listening tests or a claim of exact original-Synth1 matching.</li><li>The manager's Factory 500 filter previews the included selection. A downloadable ZIP retains every selected original .sy1 file and complete original source-bank readmes. Full credits and readme text are also embedded in the firmware and readable over SysEx command 0x06.</li><li>Original author terms remain separate from the MIT code license. The website still offers all 3,174 public presets, original bank downloads and source attribution.</li><li>NORD, GREEN LED and GREEN LCD remain available, with current screenshots and documentation.</li></ul>
+<p>Validation: 202 engine checks; 3,064 app checks including all 500 records, category browsing, user-copy saving, erasing, full user storage, preserved MIDI IDs and read-only credits; 62 reader/ZIP checks; all 500 source files, 27 banks and full readmes verified; 255 simulator checks and 142 screenshots. Baseline audio remains byte-identical. Firmware uses about 359 KB of program flash; RAM data/bss and the audio pool remain unchanged.</p>
+<h2 id="version-0-2-1-2026-11-16">Version 0.2.1 — 2026-11-16</h2>
+<p>Choose the display that suits your FM-1: <strong>NORD</strong>, <strong>GREEN LED</strong>, or <strong>GREEN LCD</strong>.</p>
+<ul><li><strong>Display choice:</strong> GLO → DISPLAY (6/6), KNOB1. NORD keeps the red strip, ivory labels and amber focus. GREEN LED uses green pixel letters and segment numerals on black. GREEN LCD puts dark lettering and graphs on a soft green background, with a lighter focus panel.</li><li><strong>Same controls and feedback:</strong> all 32 subpages retain saved-value marks, units, edit indication, graphs, envelope/LFO/arp motion, and screen-reader text in every style.</li><li><strong>Remembered preference:</strong> saved globally while idle. Older 12-byte settings migrate while retaining the selected patch, octave, tempo, voice limit, category and drone choice. Changing style does not edit the sound or send audio-engine events.</li><li><strong>Current screenshots:</strong> 137 real simulator captures, plus a three-style comparison on the website, updated manual and the <a href="https://fenderberg.github.io/fm1-sy1/manual/screens/">full screen gallery</a>.</li><li><strong>Browser panel:</strong> homepage knob styling is scoped to the decorative rack, keeping emulator controls in their original positions and appearance.</li><li><strong>Patch library:</strong> 3,174 presets / 27 original banks remain available with author credits and terms.</li></ul>
+<p>Validation: 202 engine checks, 445 app checks, 62 JavaScript/C and ZIP checks, all 3,174 preset files, 234 simulator checks, 32 subpages in three styles, and browser checks for style changes, persisted reloads and screen-reader values. The baseline WAV remains byte-identical. Firmware and WebAssembly build checks pass. The preceding 0.2.1-green candidate was installed on a physical FM-1: 513 slots and the selected patch were retained; LCD selection was confirmed and the device reported no crash. Screen readability and audio load during playing have not been fully assessed. This remains an early release.</p>
+<h2 id="version-0-2-0-2026-11-16">Version 0.2.0 — 2026-11-16</h2>
+<p>SY1 now puts its Synth1 sound library first, with a complete Nord-inspired screen and website redesign.</p>
+<ul><li><strong>Sound library:</strong> 3,174 presets in 27 original community banks, with author credits, complete readmes and original ZIP downloads. Preset terms remain separate from the MIT source-code license.</li><li><strong>Patch Manager:</strong> search, bank and suggested-character filters, persistent favourites, individual or whole-bank selection, and browser-synth previews. Imports <code>.sy1</code>, folders, bank ZIPs and nested ZIP collections locally; tested with the supplied 175-bank / 16,698-patch collection.</li><li><strong>USB transfer:</strong> reads device slots, adds after the last patch by default, checks the complete selection against 1,024 slots, confirms occupied-slot replacement, shows progress, and keeps unsent patches for retry. MIDI responses are matched by command, input port and slot. Stop waits for the current acknowledgement.</li><li><strong>Firmware UX:</strong> consistent patch header, red section strip, sound display, four encoder columns and playing-status footer across all 31 subpages. Saved-value marks, precise edit indication, remembered subpages, units, live envelope/LFO/arp feedback and accessible spoken values.</li><li><strong>Performance:</strong> arp chord hold, drone stack/replace modes, category browsing and stored category overrides.</li><li><strong>Website and manual:</strong> shared navigation across Overview, Play, Patch Manager, Install and Manual; matching firmware, WebAssembly emulator, reader words and installation package.</li></ul>
+<p>Validation: 202 engine checks, 220 app checks, 62 JavaScript/C and ZIP checks, integrity checks for all 3,174 hosted presets, 130 simulator UX checks with 57 screen captures, and browser integration checks including the full local collection. Browser USB tests use a simulated MIDI device; the physical FM-1 was checked with the redesigned development firmware while retaining its existing 513 patch slots. The engine's sound has not yet been closely compared with original Synth1. This remains an early release.</p>
+</main>
+</div>
+<footer class="site-footer"><div><a class="footer-wordmark" href="../">SY1</a><span>A little hardware. A lot of possibility.</span></div><p>v2.0 · Code: MIT · <a href="../library/CREDITS.md">Preset credits</a></p></footer>
+</body>
+</html>
