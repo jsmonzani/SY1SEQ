@@ -7,8 +7,10 @@
 enum { CAT_ALL, CAT_BASS, CAT_PAD, CAT_LEAD, CAT_KEYS, CAT_PLUCK, CAT_ARP, CAT_FX, CAT_OTHER,
        CAT_DRUMS, CAT_STRINGS, CAT_BRASS, CAT_ORGAN, CAT_VOCAL, CAT_USER, CAT_FACTORY, CAT_COUNT };
 #define CAT_LAST CAT_VOCAL               /* the last sound category; USER and FACTORY are filters */
-static const char *const CATEGORY[] = {"ALL", "BASS", "PAD", "LEAD", "KEYS", "PLUCK", "ARP", "FX", "OTHER",
-                                       "DRUMS", "STRINGS", "BRASS", "ORGAN", "VOCAL", "USER", "FACTORY"};
+/*static const char *const CATEGORY[] = {"ALL", "BASS", "PAD", "LEAD", "KEYS", "PLUCK", "ARP", "FX", "OTHER",
+                                       "DRUMS", "STRINGS", "BRASS", "ORGAN", "VOCAL", "USER", "FACTORY"};*/
+static const char *const CATEGORY[] = {"all", "bass", "pad", "lead", "keys", "pluck", "arp", "fx", "other",
+                                       "drums", "strings", "brass", "organ", "vocal", "user", "factory"};
 /* the order the browser steps through them, as the Patch Manager sorts: instruments first, FX and OTHER last */
 static const uint8_t CAT_ORDER[CAT_COUNT] = {CAT_ALL, CAT_BASS, CAT_PAD, CAT_LEAD, CAT_KEYS, CAT_PLUCK, CAT_ARP,
     CAT_DRUMS, CAT_STRINGS, CAT_BRASS, CAT_ORGAN, CAT_VOCAL, CAT_FX, CAT_OTHER, CAT_USER, CAT_FACTORY};

@@ -1026,7 +1026,7 @@ static void value_text(uint32_t id, int32_t v, char *t)
 
 static const char *cell_name(uint32_t id)
 {
-    if (id == X_PART) return "MULTI";
+    if (id == X_PART) return "PART";
     if (id == X_LAYER) return "LAYER";
     if (id == X_OCTAVE) return "OCTAVE";
     if (id == X_SEQ) return "SEQ";
@@ -1036,7 +1036,7 @@ static const char *cell_name(uint32_t id)
     if (id == X_QCH4) return "4 CH";
     if (QUAD_ON && (id == X_CHL || id == X_CHR)) return id == X_CHL ? "1 CH" : "2 CH";
     if (id == X_RANDOM) return "VARIATION";
-    return id == X_TEMPO ? "TEMPO" : id == X_VOICES ? "LIMIT" : id == X_DRONE ? "DRONE" :
+    return id == X_TEMPO ? "TEMPO" : id == X_VOICES ? "POLY" : id == X_DRONE ? "DRONE" :
         id == X_CATEGORY ? "PATCH CAT" : id == X_DISPLAY ? "STYLE" : id == X_BI ? "MODE" : id == X_LAYOUT ? "ROUTING" : id == X_CHL ? "L CH" : id == X_CHR ? "R CH" : id < S1_NPARAMS ? PNAME[id] : "";
 }
 static int32_t cell_value(uint32_t id)

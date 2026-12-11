@@ -189,7 +189,7 @@ static void ux_controls(void)
         ux_center(x + 3, 40, 54, font, text, color);
         ux_center(x + 3, 66, 54, &FONT_T, id >= X_CPU && id <= X_RAW ? "READ ONLY" : unit, UX_MUTED);
     }
-    cv_blit(0, 136);
+    cv_blit(0, 136 +24 /*JSM no status bar at the bottom*/);
 }
 
 static const char *ux_play_state(void)
@@ -202,10 +202,18 @@ static const char *ux_play_state(void)
 static void ux_status(void)
 {
     char text[40], n[12];
+    cv_begin(30, 11, UX_BG);
+    cv_rect(0, 0, 240, 1, UX_RULE);
+    int_text((int32_t)shown_voices, text); text_cat(text, "/");
+    int_text((int32_t)voice_budget(), n); text_cat(text, n);   // (each part has its limit) 
+    ux_display_text(6, 1, &FONT_T, text, UX_TEXT);
+    cv_blit(210, 0);
+    
+    /*char text[40], n[12];
     cv_begin(240, 24, UX_BG);
     cv_rect(0, 0, 240, 1, UX_RULE);
     int_text((int32_t)shown_voices, text); text_cat(text, "/");
-    int_text((int32_t)voice_budget(), n); text_cat(text, n);   /* (each part has its limit) */
+    int_text((int32_t)voice_budget(), n); text_cat(text, n);   // (each part has its limit) 
     ux_display_text(6, 1, &FONT_T, text, UX_TEXT);
     text[0] = 0; text_cat(text, "OCT ");
     text[4] = set.octave < 0 ? '-' : '+';
@@ -220,6 +228,7 @@ static void ux_status(void)
     ux_display_text(6, 12, &FONT_T, state, (ui.status & 2u) || cur.values[S1P_ARP_ON] ? UX_AMBER : UX_MUTED);
     if (cpu_sheds) ux_display_text(199, 12, &FONT_T, "LIMIT", UX_AMBER);
     cv_blit(0, 216);
+    */
 }
 
 static const char *ux_row_title(void)
@@ -502,7 +511,7 @@ static void ux_global(void)
 
 static void ux_graph(void)
 {
-    cv_begin(240,80,UX_BG);
+    cv_begin(240,80 + 24 /*JSM*/,UX_BG);
     if(ui.page==0 && ui.row==0) ux_filter();
     else if(ui.page==0 && ui.row==1) {
         char tempo[16];int_text((int32_t)(ext_tempo?ext_tempo:set.tempo),tempo);
@@ -536,17 +545,21 @@ static void ux_header(void)
 {
     char text[40];
     cv_begin(240,40,UX_BG);
-    index_text(cur_index,text);ux_display_text(6,0,&FONT_XS,text,UX_MUTED);
-    ux_fit(text,sizeof text,CATEGORY[set.category],&FONT_XS,MULTI_ON?47:90);ux_display_text(57,0,&FONT_XS,text,UX_MUTED);
-    if(MULTI_ON) {                       /* the part the panel is on, and the output */
+
+    index_text(cur_index,text);ux_display_text(6,20,&FONT_S,text,UX_MUTED); // id in memory
+    // ux_fit(text,sizeof text,cur.name,&FONT_M,228);ux_display_text(60,0,&FONT_M,text,UX_TEXT); // patch name
+    ux_display_text(160,0,&FONT_M,CATEGORY[set.category],UX_MUTED); 
+    /*ux_fit(text,sizeof text,CATEGORY[set.category],&FONT_XS,MULTI_ON?47:90);ux_display_text(57,0,&FONT_XS,text,UX_MUTED); // category
+    if(MULTI_ON) {                       // the part the panel is on, and the output 
         text[0]=0;
         text_cat(text, QUAD_ON ? QUAD_NAME[cur_part] : cur_part ? "PART R" : "PART L");
         text_cat(text, cell_value(X_LAYOUT) ? " ST" : " SP");
         ux_display_text(198-ux_display_width(&FONT_XS,text),0,&FONT_XS,text,
-            UX_GREEN || QUAD_ON ? UX_AMBER : cur_part ? RGB(255,104,92) : RGB(104,224,132));   /* Colour follows the part LEDs in Bitimbral. */
+            UX_GREEN || QUAD_ON ? UX_AMBER : cur_part ? RGB(255,104,92) : RGB(104,224,132));   // Colour follows the part LEDs in Bitimbral. 
     }
     if(cur_dirty) ux_display_text(205,0,&FONT_XS,"EDIT",UX_AMBER);
-    ux_fit(text,sizeof text,cur.name,&FONT_M,228);ux_display_text(6,14,&FONT_M,text,UX_TEXT);
+    */
+    ux_fit(text,sizeof text,cur.name,&FONT_M,228);ux_display_text(6,0,&FONT_M,text,UX_TEXT);
     cv_blit(0,0);
 }
 
@@ -554,9 +567,9 @@ static void ux_module(void)
 {
     char text[52], fitted[40], n[24];
     const int message=plat_ms()<ui.msg_until && ui.msg_priority>0;
-    cv_begin(240,16,UX_RED);
-    ux_fit(fitted,sizeof fitted,message ? PAGES[ui.page].title : ux_row_title(),&FONT_XS,message?72:190);
-    ux_display_text(6,0,&FONT_XS,fitted,UX_TEXT);
+    cv_begin(240,20,UX_BG);
+    ux_fit(fitted,sizeof fitted,message ? PAGES[ui.page].title : ux_row_title(),&FONT_S,message?72:190);
+    ux_display_text(6,0,&FONT_S,fitted,UX_TEXT);
     text[0]=0;
     if(message) {
         text_cat(text,ui.msg[0]);text_cat(text," ");
@@ -567,7 +580,7 @@ static void ux_module(void)
     } else {
         int_text((int32_t)ui.row+1,text);text_cat(text,"/");int_text(PAGES[ui.page].nrows,n);text_cat(text,n);
     }
-    const felucca_font_t *font=message?&FONT_T:&FONT_XS;
+    const felucca_font_t *font=message?&FONT_T:&FONT_S;
     ux_fit(fitted,sizeof fitted,text,font,message?146:32);
     ux_display_text(234-ux_display_width(font,fitted),message?2:0,font,fitted,UX_TEXT);
     cv_blit(0,40);
