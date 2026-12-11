@@ -36,12 +36,12 @@ export function bankName(path, fallback='Your patches') {
   const zip=chunks.filter(x=>/\.zip$/i.test(x));
   return zip.length ? zip.at(-1).replace(/\.zip$/i,'') : chunks.length>1 ? chunks.at(-2) : fallback;
 }
-export function placement(first, count, occupied, append=false) {
-  const start=Math.min(1024,Math.max(1,Number.parseInt(first,10)||1));
+export function placement(first, count, occupied, append=false) { //JSM 1024->256
+  const start=Math.min(256,Math.max(1,Number.parseInt(first,10)||1));
   const end=start+count-1;
   let overlaps=0;
-  for(let slot=start;slot<=Math.min(end,1024);slot++) if(occupied.has(slot))overlaps++;
-  return {start,end,overlaps,fits:count>0&&end<=1024&&(!append||overlaps===0)};
+  for(let slot=start;slot<=Math.min(end,256);slot++) if(occupied.has(slot))overlaps++;
+  return {start,end,overlaps,fits:count>0&&end<=256&&(!append||overlaps===0)};
 }
 
 // ---- A user slot's record, as the FM-1 stores it (app/bank.h): 226 bytes.

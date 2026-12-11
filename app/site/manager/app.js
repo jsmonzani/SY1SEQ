@@ -5,7 +5,7 @@ import { CATEGORIES, CATEGORY_ORDER, compareCategory, category, fold, patchName,
   recordCategory, recordKey, fullKey, packFrame, unpack7, insertAt, appendSlots, arrange, changes } from './library.js?v=categories13';
 
 const $ = id => document.getElementById(id);
-const HEAD = [0xf0,0x7d,0x53,0x59,0x31], SLOTS = 1024, ROW = 36;
+const HEAD = [0xf0,0x7d,0x53,0x59,0x31], SLOTS = 256 /*JSM 1024*/, ROW = 36;
 const pad = n => String(n).padStart(3,'0'), num = n => n.toLocaleString('en-US');
 const esc = t => String(t).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const b64 = u => btoa(String.fromCharCode(...u)), unb64 = t => Uint8Array.from(atob(t), c => c.charCodeAt(0));

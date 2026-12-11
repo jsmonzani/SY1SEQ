@@ -76,7 +76,7 @@ body[data-site-page="manager"] #pm section.pane, #pm section.pane { margin: 0; p
 #pm .notice { margin: 0; max-width: none; font-size: 11px; color: var(--amber); border: 1px solid #6b5a33; border-radius: 4px; padding: 6px 9px; background: #2a251a; }
 #pm .cap { height: 4px; background: var(--rule); border-radius: 2px; overflow: hidden; }
 #pm .cap i { display: block; height: 100%; background: var(--amber); }
-#pm .slotmap { display: grid; grid-template-columns: repeat(64, 1fr); gap: 1px; }
+#pm .slotmap { display: grid; grid-template-columns: repeat(32, 1fr); gap: 1px; }
 #pm .slotmap i { aspect-ratio: 1; border-radius: 1px; background: #2a2c2d; }
 /* The characters' colours: after the map's plain squares, and as specific, so a used slot shows its own. */
 #pm i.c0 { background: var(--c0); } #pm i.c1 { background: var(--c1); } #pm i.c2 { background: var(--c2); } #pm i.c3 { background: var(--c3); }
