@@ -114,10 +114,14 @@ static void seq_close_one(uint32_t track, uint32_t note, uint32_t end)
     sq.open[track][note] = -1;
     if (i < 0 || (uint32_t)i >= s->count)
         return;
-    d = end > s->note[i].time ? end - s->note[i].time : 1u;
-    if (s->note[i].time + d > len)       /* held through the loop's end: cut there */
-        d = len > s->note[i].time ? len - s->note[i].time : 1u;
-    s->note[i].duration = (uint16_t)d;
+    if (end >= s->note[i].time) {
+        d = end - s->note[i].time;
+    } else {
+        d = (len - s->note[i].time) + end;
+    }
+    if (!d)
+        d = 1u;
+    s->note[i].duration = (uint16_t)seq_clamp((int32_t)d, 1, 65535);
     sq_dirty[sq.active] = 1;
 }
 
@@ -212,15 +216,19 @@ static void seq_fire(void)               /* the notes that end, then the notes t
         uint32_t end;
         if (!n->duration || n->time >= len || n->track >= parts)
             continue;
-        end = n->time + n->duration;
-        if (end >= len)
-            end = 0;                     /* the loop's end is the next loop's first tick */
+        if (n->duration >= len) {
+            end = len;                   /* garde-fou : coupe en fin de boucle si la note >= len */
+        } else {
+            end = n->time + n->duration;
+            if (end >= len)
+                end %= len;              /* continue dans la boucle suivante */
+        }
         if (end == sq.pos && seq_sounding(n->track, n->note))
             seq_note_end(n->track, n->note);
     }
     for (i = 0; i < s->count; i++) {
         const seqnote_t *const n = &s->note[i];
-        if (n->duration && n->time == sq.pos && n->track < parts)
+        if (n->duration && n->time == sq.pos && n->track < parts && !seq_sounding(n->track, n->note))
             seq_note_start(n->track, n->note, n->velocity);
     }
 }
@@ -241,7 +249,7 @@ static void seq_tick(void)
     if (!sq.run)
         return;
     if (++sq.pos >= seq_len(&seq_cur)) {
-        seq_close_open(seq_len(&seq_cur));   /* a held note is cut at the loop's end */
+        //seq_close_open(seq_len(&seq_cur));   /* a held note is cut at the loop's end */
         sq.pos = 0;
     }
     seq_fire();
