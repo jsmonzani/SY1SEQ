@@ -541,22 +541,34 @@ static int ux_motion(void)
     return ui.page==6 && cur.values[S1P_ARP_ON] && ux_live.arp_total;
 }
 
+static int32_t vu_bar_width(float peak)
+{
+    const float norm = peak * OUT_GAIN;
+    const float clamped = norm < 0.0f ? 0.0f : (norm > 1.0f ? 1.0f : norm);
+    const float curved = clamped / (0.35f + 0.65f * clamped);
+    const float full = 1.0f / (0.35f + 0.65f);
+    return (int32_t)((curved / full) * 240.0f + 0.5f);
+}
+
 static void ux_vumeter(void)
 {
-    const float l = __atomic_exchange_n(&ux_vu_l, 0.0f, __ATOMIC_RELAXED);
-    const float r = __atomic_exchange_n(&ux_vu_r, 0.0f, __ATOMIC_RELAXED);
-    const float cl = l < 0.0f ? 0.0f : (l > 1.0f ? 1.0f : l);
-    const float cr = r < 0.0f ? 0.0f : (r > 1.0f ? 1.0f : r);
-    const int32_t wl = (int32_t)(cl * 240.0f + 0.5f);
-    const int32_t wr = (int32_t)(cr * 240.0f + 0.5f);
+    const float l = ux_vu_l;
+    const float r = ux_vu_r;
+    const float hi_thresh = 0.75f / OUT_GAIN;
+    const int32_t wl = vu_bar_width(l);
+    const int32_t wr = vu_bar_width(r);
+
+    ux_vu_l = 0.0f;
+    ux_vu_r = 0.0f;
 
     cv_begin(240, 2, UX_BG);
     if (wl > 0)
-        cv_rect(0, 0, wl, 1, l < 0.75f ? C_WHITE : C_HI);
+        cv_rect(0, 0, wl, 1, l < hi_thresh ? C_WHITE : C_HI);
     if (wr > 0)
-        cv_rect(0, 1, wr, 1, r < 0.75f ? C_WHITE : C_HI);
+        cv_rect(0, 1, wr, 1, r < hi_thresh ? C_WHITE : C_HI);
     cv_blit(0, 0);
 }
+
 static void ux_header(void)
 {
     char text[40];
