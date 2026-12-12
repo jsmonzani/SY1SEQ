@@ -202,12 +202,12 @@ static const char *ux_play_state(void)
 static void ux_status(void)
 {
     char text[40], n[12];
-    cv_begin(30, 11, UX_BG);
+    cv_begin(40, 16, UX_BG);
     cv_rect(0, 0, 240, 1, UX_RULE);
     int_text((int32_t)shown_voices, text); text_cat(text, "/");
     int_text((int32_t)voice_budget(), n); text_cat(text, n);   // (each part has its limit) 
-    ux_display_text(6, 1, &FONT_T, text, UX_TEXT);
-    cv_blit(210, 0);
+    ux_display_text(6, 1, &FONT_S, text, UX_TEXT);
+    cv_blit(200, 22);
     
     /*char text[40], n[12];
     cv_begin(240, 24, UX_BG);
@@ -541,10 +541,26 @@ static int ux_motion(void)
     return ui.page==6 && cur.values[S1P_ARP_ON] && ux_live.arp_total;
 }
 
+static void ux_vumeter(void)
+{
+    const float l = __atomic_exchange_n(&ux_vu_l, 0.0f, __ATOMIC_RELAXED);
+    const float r = __atomic_exchange_n(&ux_vu_r, 0.0f, __ATOMIC_RELAXED);
+    const float cl = l < 0.0f ? 0.0f : (l > 1.0f ? 1.0f : l);
+    const float cr = r < 0.0f ? 0.0f : (r > 1.0f ? 1.0f : r);
+    const int32_t wl = (int32_t)(cl * 240.0f + 0.5f);
+    const int32_t wr = (int32_t)(cr * 240.0f + 0.5f);
+
+    cv_begin(240, 2, UX_BG);
+    if (wl > 0)
+        cv_rect(0, 0, wl, 1, l < 0.75f ? C_WHITE : C_HI);
+    if (wr > 0)
+        cv_rect(0, 1, wr, 1, r < 0.75f ? C_WHITE : C_HI);
+    cv_blit(0, 0);
+}
 static void ux_header(void)
 {
     char text[40];
-    cv_begin(240,40,UX_BG);
+    cv_begin(240,38,UX_BG);
 
     index_text(cur_index,text);ux_display_text(6,20,&FONT_S,text,UX_MUTED); // id in memory
     // ux_fit(text,sizeof text,cur.name,&FONT_M,228);ux_display_text(60,0,&FONT_M,text,UX_TEXT); // patch name
@@ -560,7 +576,7 @@ static void ux_header(void)
     if(cur_dirty) ux_display_text(205,0,&FONT_XS,"EDIT",UX_AMBER);
     */
     ux_fit(text,sizeof text,cur.name,&FONT_M,228);ux_display_text(6,0,&FONT_M,text,UX_TEXT);
-    cv_blit(0,0);
+    cv_blit(0,2);
 }
 
 static void ux_module(void)

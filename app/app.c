@@ -140,6 +140,8 @@ static volatile uint32_t midi_notes;         /* notes in from MIDI (the screen's
 static uint32_t clk_n;
 static uint64_t clk_t0, clk_last;
 static uint8_t clk_live;                 /* clocks are coming in: the arpeggiators step on them */
+static volatile float ux_vu_l, ux_vu_r; // JSM vu-meter values
+
 
 static uint8_t cur_part;                 /* the part the panel is on: 0 L, 1 R (always L in standard mode) */
 static void ev_push_to(uint32_t part, uint32_t type, uint32_t a, int32_t b);
@@ -493,6 +495,12 @@ static void render_span(int32_t *lr, uint32_t m, float step)
         gain_now += step;
         lr[2u * i] = (int32_t)(soft(l * OUT_GAIN) * gain_now);
         lr[2u * i + 1u] = (int32_t)(soft(r * OUT_GAIN) * gain_now);
+        { // JSM vu-meter values
+            const float al = l < 0.0f ? -l : l;
+            const float ar = r < 0.0f ? -r : r;
+            if (al > ux_vu_l) ux_vu_l = al;
+            if (ar > ux_vu_r) ux_vu_r = ar;
+        }
     }
 }
 
@@ -1652,7 +1660,6 @@ void app_log(void (*line)(const char *t))
     midi_timing_log(line, "usb", &usb_timing);
 #endif
 }
-
 #include "ui/nord.h"
 
 /* -------------------------------------------------------------------- SysEx --- */
@@ -2150,6 +2157,7 @@ void app_frame(void)
         ui.redraw = 0;
         ux_draw(areas);
     }
+    ux_vumeter(); // JSM
 }
 
 #ifdef PLAT_HOST
