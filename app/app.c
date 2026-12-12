@@ -1498,7 +1498,7 @@ static void input(void)
     for (k = 0; k < NKEYS; k++) {            /* key 0 is F3 (MIDI 53) */
         const uint32_t bit = 1u << k;
         if ((keys & bit) && !(ui.keys & bit)) {
-            const uint32_t note = (uint32_t)clamp(53 + (int32_t)k + 12 * set.octave, 0, 127), v = 90 + (touch_vel(k) >> 3 ); /*JSM less velocity v = touch_vel(k);*/
+            const uint32_t note = (uint32_t)clamp(53 + (int32_t)k + 12 * set.octave, 0, 127), v = 90 + (touch_vel(k) >> 2 ); /*JSM less velocity v = touch_vel(k);*/
             const uint32_t parts = !QUAD_ON && BI_ON && BI_LAYER ? 3u : 1u << cur_part;
             ui.held_note[k] = (uint8_t)note;
             ui.held_ch[k] = QUAD_ON ? set.quad_ch[cur_part] - 1u : 0u;
