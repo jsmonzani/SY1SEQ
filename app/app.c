@@ -492,6 +492,11 @@ static void render_span(int32_t *lr, uint32_t m, float step)
                 r = buf_r[i] + buf2_r[i] + buf3_r[i] + buf4_r[i];
             }
         }
+        { // JSM metronome
+            const float m_sig = metro_sample();
+            l += m_sig;
+            r += m_sig;
+        }        
         gain_now += step;
         lr[2u * i] = (int32_t)(soft(l * OUT_GAIN) * gain_now);
         lr[2u * i + 1u] = (int32_t)(soft(r * OUT_GAIN) * gain_now);
@@ -502,6 +507,7 @@ static void render_span(int32_t *lr, uint32_t m, float step)
             if (ar > ux_vu_r) ux_vu_r = ar;
         }
     }
+    
 }
 
 #if FM1B_MIDI_STAMP

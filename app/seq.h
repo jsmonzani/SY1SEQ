@@ -43,6 +43,88 @@ enum { SQC_BARS, SQC_SIG, SQC_REC, SQC_PLAY, SQC_CLOSE, SQC_CLEAR_TRACK, SQC_CLE
 enum { SQN_NONE, SQN_T1, SQN_T2, SQN_T3, SQN_T4, SQN_ALL, SQN_FULL };   /* notices for the status line */
 static const char *const SEQ_NOTICE[] = {"", "T.1 CLEARED", "T.2 CLEARED", "T.3 CLEARED", "T.4 CLEARED", "SEQ CLEARED", "SEQ FULL"};
 
+
+#define METRO_CLICK_SAMPLES  140u     /* total click length in samples (e.g. 60..140) */
+#define METRO_LP_SHIFT       2u       /* 1-pole low-pass: y += (x - y) >> METRO_LP_SHIFT */
+#define METRO_GAIN_Q15       5500     /* output level in Q15 (~0.17) */
+#define METRO_TICKS_PER_BEAT 24u      /* 24 ticks per quarter note */
+
+typedef struct {
+    uint8_t  active;
+    uint32_t rng;
+    uint32_t rem;
+    uint32_t total;
+    int32_t  amp_q15;
+    int32_t  lp_q15;
+    uint8_t  bars_left;               /* nombre de mesures restantes à compter (max 2) */
+} metro_t;
+
+static metro_t metro = {
+    .active = 0,
+    .rng = 0x5A17C39Du,
+    .rem = 0u,
+    .total = METRO_CLICK_SAMPLES,
+    .amp_q15 = 0,
+    .lp_q15 = 0,
+    .bars_left = 0
+};
+
+static void metro_trig(void)
+{
+    metro.total = METRO_CLICK_SAMPLES;
+    metro.rem = METRO_CLICK_SAMPLES;
+    metro.amp_q15 = METRO_GAIN_Q15;
+    metro.active = 1;
+}
+
+static void metro_stop(void)
+{
+    metro.bars_left = 0;
+    metro.active = 0;
+    metro.rem = 0u;
+    metro.lp_q15 = 0;
+}
+
+static inline float metro_sample(void)
+{
+    uint32_t x;
+    int32_t noise_q15, env_q15, raw_q15;
+
+    if (!metro.active || metro.rem == 0u)
+        return 0.0f;
+
+    x = metro.rng;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    metro.rng = x;
+
+    noise_q15 = (int32_t)x >> 16; /* -32768 .. 32767 */
+
+    /* Fast attack (first 1/8 of click), linear decay to 0 on the remainder */
+    {
+        const uint32_t done = metro.total - metro.rem;
+        const uint32_t att = metro.total >> 3;
+        if (att > 0u && done < att) {
+            env_q15 = (int32_t)(((done + 1u) * 32768u) / att);
+            if (env_q15 > 32768) env_q15 = 32768;
+        } else {
+            const uint32_t dec_len = metro.total - (att < metro.total ? att : 0u);
+            env_q15 = dec_len > 0u ? (int32_t)((metro.rem * 32768u) / dec_len) : 0;
+        }
+    }
+
+    metro.rem--;
+    if (metro.rem == 0u)
+        metro.active = 0;
+
+    raw_q15 = (int32_t)(((int64_t)noise_q15 * env_q15 * metro.amp_q15) >> 30);
+    metro.lp_q15 += (raw_q15 - metro.lp_q15) >> METRO_LP_SHIFT;
+    if (metro.rem == 0u)
+        metro.lp_q15 = 0;
+
+    return (float)metro.lp_q15 * (1.0f / 32768.0f);
+}
 /* Only the active sequence lives in RAM (3832 bytes, ordinary .bss: the POOL region has no room left, fm1-base keeps
  * 8 KiB of it free). The other three stay in their store objects until selected. */
 static seq_t seq_cur;
@@ -152,6 +234,7 @@ static void seq_stop(void)
     seq_release(-1);
     sq.run = sq.rec = sq.armed = 0;
     sq.pos = 0;
+    metro_stop();
 }
 
 static void seq_remove(int32_t track)    /* the notes of one track, or of all (-1); nothing is held any more */
@@ -235,23 +318,37 @@ static void seq_fire(void)               /* the notes that end, then the notes t
 
 static void seq_tick(void)
 {
+    const uint32_t tpb = seq_cur.sig3 ? 72u : 96u;
     sq.gt++;
     if (sq.armed) {
-        //if (sq.gt % 6u) // 6u = 1/16 sync like ARP does
-        //    return;
-        const uint32_t tpb = seq_cur.sig3 ? 72u : 96u;
+        const uint32_t len = seq_len(&seq_cur);
         sq.armed = 0;
         sq.run = 1;
-        sq.pos = seq_len(&seq_cur) > 1u ? seq_len(&seq_cur) - tpb : 0; // start at the last bar   /*0;*/
+        sq.pos = len > tpb ? len - tpb : 0; /* démarre sur la dernière mesure */
+        if (sq.rec && metro.bars_left > 0u) {
+            metro_trig(); /* temps 1 de la 1re mesure (dernière mesure de la séquence) */
+        }
         seq_fire();
         return;
     }
     if (!sq.run)
         return;
+
+    /* Fin de la mesure courante : on consomme 1 mesure de métronome */
+    if ((sq.pos + 1u) % tpb == 0u) {
+        if (metro.bars_left > 0u)
+            metro.bars_left--;
+    }
+
     if (++sq.pos >= seq_len(&seq_cur)) {
-        //seq_close_open(seq_len(&seq_cur));   /* a held note is cut at the loop's end */
         sq.pos = 0;
     }
+
+    /* S'il reste des mesures de métronome à jouer, clic sur chaque temps (0, 24, 48, 72...) */
+    if (sq.rec && metro.bars_left > 0u && (sq.pos % METRO_TICKS_PER_BEAT) == 0u) {
+        metro_trig();
+    }
+
     seq_fire();
 }
 
@@ -304,15 +401,16 @@ static void seq_command(uint32_t cmd, int32_t arg)   /* audio interrupt, from th
             sq.pos = 0;
         sq_dirty[sq.active] = 1;
         break;
-    case SQC_REC:                        /* recording: a second press stops; playing: it records on; stopped: it starts on the 1/16 */
-        if (sq.rec)
-            //seq_stop();
-            sq.rec = sq.armed = 0; // stop recording, keep playing if it's playing
-        else if (sq.run || sq.armed)
+case SQC_REC:                        /* recording: a second press stops; playing: it records on; stopped: it starts on the 1/16 */
+        if (sq.rec) {
+            sq.rec = sq.armed = 0;       /* stop recording, keep playing if it's playing */
+            metro_stop();
+        } else if (sq.run || sq.armed) {
             sq.rec = 1;
-        else {
+        } else {
             sq.armed = 1;
             sq.rec = 1;
+            metro.bars_left = seq_cur.bars >= 2u ? 2u : 1u;
         }
         break;
     case SQC_PLAY:

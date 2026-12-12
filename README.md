@@ -3,9 +3,10 @@
 
 An extension of SY1. Non official. Use at your own risk.
 - 4 tracks free timing sequencer. 4 sequences are saved.
-- REC starts at the last bar
+- REC starts at the last bar + metronome for 2 bars (not if PLAY is already active)
 - Larger labels
 - Fewer patches in bank: 256 instead of 1024 
+- vu-meter / CPU meter
 
 ---
 
