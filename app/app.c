@@ -15,7 +15,7 @@ static int ux_equal(const char *a, const char *b)
 
 #define SR 44100.0f
 #define MAX_VOICES_DEFAULT 8             /* until measured on the FM-1; GLOBAL > VOICES changes it, an overload lowers it */
-#define OUT_GAIN 2.0f                    /* one voice peaks near 0.2 of full scale, as Synth1's does */
+#define OUT_GAIN 1.0f /*2.0f*/                    /* one voice peaks near 0.2 of full scale, as Synth1's does */
 #define DELAY_LEN 32768u                 /* 0.74 s a side, 16-bit: 128 KiB of the pool (longer echoes play an octave shorter) */
 #define CHORUS_LEN 4096u
 
