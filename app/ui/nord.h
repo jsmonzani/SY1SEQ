@@ -258,9 +258,9 @@ static void ux_caption(const char *left, const char *right)
 
 static void ux_big(const char *title, const char *value, const char *detail)
 {
-    ux_center(8, 2, 224, &FONT_XS, title, UX_MUTED);
-    ux_center(8, 22, 224, &FONT_M, value, UX_TEXT);
-    ux_center(8, 59, 224, &FONT_T, detail, UX_MUTED);
+    ux_center(8, 2, 224, &FONT_M, title, UX_MUTED); // JSM larger
+    ux_center(8, 28, 224, &FONT_M, value, UX_TEXT);
+    ux_center(8, 59, 224, &FONT_S, detail, UX_MUTED); // JSM larger
 }
 
 static int32_t ux_wave_y(int shape, int32_t phase, int32_t amplitude, int32_t width)
