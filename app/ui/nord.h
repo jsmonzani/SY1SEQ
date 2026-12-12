@@ -189,7 +189,7 @@ static void ux_controls(void)
         ux_center(x + 3, 40, 54, font, text, color);
         ux_center(x + 3, 66, 54, &FONT_T, id >= X_CPU && id <= X_RAW ? "READ ONLY" : unit, UX_MUTED);
     }
-    cv_blit(0, 136 +24 /*JSM no status bar at the bottom*/);
+    cv_blit(0, 136 +24 /*JSM no status bar at the bottom, more room for me*/);
 }
 
 static const char *ux_play_state(void)
@@ -203,7 +203,7 @@ static void ux_status(void)
 {
     char text[40], n[12];
     cv_begin(40, 16, UX_BG);
-    cv_rect(0, 0, 240, 1, UX_RULE);
+    //cv_rect(0, 0, 240, 1, UX_RULE);
     int_text((int32_t)shown_voices, text); text_cat(text, "/");
     int_text((int32_t)voice_budget(), n); text_cat(text, n);   // (each part has its limit) 
     ux_display_text(6, 1, &FONT_S, text, UX_TEXT);
@@ -547,7 +547,7 @@ static int32_t vu_bar_width(float peak)
     const float clamped = norm < 0.0f ? 0.0f : (norm > 1.0f ? 1.0f : norm);
     const float curved = clamped / (0.35f + 0.65f * clamped);
     const float full = 1.0f / (0.35f + 0.65f);
-    return (int32_t)((curved / full) * 240.0f + 0.5f);
+    return (int32_t)((curved / full) * 198.0f + 0.5f);
 }
 
 static void ux_vumeter(void)
@@ -566,6 +566,9 @@ static void ux_vumeter(void)
         cv_rect(0, 0, wl, 1, l < hi_thresh ? C_WHITE : C_HI);
     if (wr > 0)
         cv_rect(0, 1, wr, 1, r < hi_thresh ? C_WHITE : C_HI);
+
+    cv_rect(200,0,40,2,UX_RULE);
+    cv_rect(200,0,clamp((int32_t)shown_cpu,0,100)*40/100,2,shown_cpu>85?UX_AMBER:UX_TEXT);
     cv_blit(0, 0);
 }
 
