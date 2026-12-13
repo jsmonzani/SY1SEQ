@@ -130,9 +130,9 @@ static const char *ux_label(uint32_t id)
     case X_PEAK: return "PEAK";
     case X_SHED: return "LIMITS";
     case X_RAW: return "RAW";
-    case X_TEMPO: return "INT BPM";
+    case X_TEMPO: return "BPM"; // JSM
     case S1P_POLYPHONY: return "POLY"; // JSM
-    case S1P_UNISON_VOICES: return "COPIES";
+    case S1P_UNISON_VOICES: return "VOIcES"; //JSM
     default: return cell_name(id);
     }
 }

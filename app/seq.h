@@ -46,7 +46,7 @@ static const char *const SEQ_NOTICE[] = {"", "T.1 CLEARED", "T.2 CLEARED", "T.3 
 
 #define METRO_CLICK_SAMPLES  140u     /* total click length in samples (e.g. 60..140) */
 #define METRO_LP_SHIFT       2u       /* 1-pole low-pass: y += (x - y) >> METRO_LP_SHIFT */
-#define METRO_GAIN_Q15       5500     /* output level in Q15 (~0.17) */
+#define METRO_GAIN_Q15       10000     /* output level in Q15 (~0.3) */
 #define METRO_TICKS_PER_BEAT 24u      /* 24 ticks per quarter note */
 
 typedef struct {
