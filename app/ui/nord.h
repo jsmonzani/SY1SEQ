@@ -610,9 +610,34 @@ static void ux_header(void)
     cv_blit(0, 2);
 }
 
-static void ux_module(void)
+/* Only changed zones are transferred. Animation never repaints the knob strip or patch name. */
+static uint32_t ux_cache[5];
+static uint8_t ux_cache_valid;
+static uint32_t ux_hash(uint32_t hash, uint32_t value) { return (hash^value)*16777619u; }
+
+static void ux_module(void) // JSM app_say toast message msg
 {
-    char text[52], fitted[40], n[24];
+    static uint8_t was_active = 0;
+    char fitted[40];
+    const uint8_t active = (uint8_t)(plat_ms() < ui.msg_until && ui.msg_priority > 0 && ui.msg[0][0] != '\0');
+
+    if (active) {
+        cv_begin(240, 20, UX_BG);
+        ux_fit(fitted, sizeof fitted, ui.msg[0], &FONT_M, 238);
+        ux_display_text(2, 0, &FONT_M, fitted, UX_TEXT);
+        cv_blit(0, 2);
+        was_active = 1;
+        return;
+    }
+
+    if (was_active) {
+        was_active = 0;
+        cv_begin(240, 20, UX_BG);
+        cv_blit(0, 2);
+        ux_cache_valid &= (uint8_t)~(1u << 0);
+        ui.redraw |= (1u << 0);   
+    }
+    /*char text[52], fitted[40], n[24];
     const int message=plat_ms()<ui.msg_until && ui.msg_priority>0;
     cv_begin(240,20,UX_BG);
     ux_fit(fitted,sizeof fitted,message ? PAGES[ui.page].title : ux_row_title(),&FONT_S,message?72:190);
@@ -630,13 +655,9 @@ static void ux_module(void)
     const felucca_font_t *font=message?&FONT_T:&FONT_S;
     ux_fit(fitted,sizeof fitted,text,font,message?146:32);
     ux_display_text(234-ux_display_width(font,fitted),message?2:0,font,fitted,UX_TEXT);
-    cv_blit(0,40);
+    cv_blit(0,40);*/
 }
 
-/* Only changed zones are transferred. Animation never repaints the knob strip or patch name. */
-static uint32_t ux_cache[5];
-static uint8_t ux_cache_valid;
-static uint32_t ux_hash(uint32_t hash, uint32_t value) { return (hash^value)*16777619u; }
 
 static void ux_draw(uint32_t areas)
 {
