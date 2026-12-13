@@ -541,37 +541,53 @@ static int ux_motion(void)
     return ui.page==6 && cur.values[S1P_ARP_ON] && ux_live.arp_total;
 }
 
-static int32_t vu_bar_width(float peak)
+static int32_t vu_bar_width(float peak, int32_t max_w)
 {
     const float norm = peak * OUT_GAIN;
     const float clamped = norm < 0.0f ? 0.0f : (norm > 1.0f ? 1.0f : norm);
     const float curved = clamped / (0.35f + 0.65f * clamped);
     const float full = 1.0f / (0.35f + 0.65f);
-    return (int32_t)((curved / full) * 198.0f + 0.5f);
+    return (int32_t)((curved / full) * (float)max_w + 0.5f);
+}
+
+static int32_t stereo_diff_width(float l, float r)
+{
+    const float diff = (r - l) * OUT_GAIN;
+    const float clamped = diff < -1.0f ? -1.0f : (diff > 1.0f ? 1.0f : diff);
+    const float mag = clamped < 0.0f ? -clamped : clamped;
+    const float curved = mag / (0.35f + 0.65f * mag);
+    const float full = 1.0f / (0.35f + 0.65f);
+    const int32_t w = (int32_t)((curved / full) * 19.0f + 0.5f);
+    return clamped < 0.0f ? -w : w;
 }
 
 static void ux_vumeter(void)
 {
     const float l = ux_vu_l;
     const float r = ux_vu_r;
+    const float peak = l > r ? l : r;
     const float hi_thresh = 0.75f / OUT_GAIN;
-    const int32_t wl = vu_bar_width(l);
-    const int32_t wr = vu_bar_width(r);
+    const int32_t w = vu_bar_width(peak, 158);
+    const int32_t diff = stereo_diff_width(l, r);
 
     ux_vu_l = 0.0f;
     ux_vu_r = 0.0f;
 
     cv_begin(240, 2, UX_BG);
-    if (wl > 0)
-        cv_rect(0, 0, wl, 1, l < hi_thresh ? C_WHITE : C_HI);
-    if (wr > 0)
-        cv_rect(0, 1, wr, 1, r < hi_thresh ? C_WHITE : C_HI);
+    if (w > 0)
+        cv_rect(0, 0, w, 2, peak < hi_thresh ? C_WHITE : C_HI);
 
-    cv_rect(200,0,40,2,UX_RULE);
-    cv_rect(200,0,clamp((int32_t)shown_cpu,0,100)*40/100,2,shown_cpu>85?UX_AMBER:UX_TEXT);
+    /* Jauge de séparation stéréo (x: 160..198, largeur 38, centre à 179) */
+    cv_rect(160, 0, 38, 2, UX_RULE);
+    if (diff > 0)
+        cv_rect(179, 0, diff, 2, C_WHITE);
+    else if (diff < 0)
+        cv_rect(179 + diff, 0, -diff, 2, C_WHITE);
+
+    cv_rect(200, 0, 40, 2, UX_RULE);
+    cv_rect(200, 0, clamp((int32_t)shown_cpu, 0, 100) * 40 / 100, 2, shown_cpu > 85 ? UX_AMBER : UX_TEXT);
     cv_blit(0, 0);
 }
-
 static void ux_header(void)
 {
     char text[40], label[48], num[8];
