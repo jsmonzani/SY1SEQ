@@ -574,24 +574,24 @@ static void ux_vumeter(void)
 
 static void ux_header(void)
 {
-    char text[40];
-    cv_begin(240,38,UX_BG);
+    char text[40], label[48], num[8];
+    cv_begin(240, 38, UX_BG);
 
-    index_text(cur_index,text);ux_display_text(6,20,&FONT_S,text,UX_MUTED); // id in memory
-    // ux_fit(text,sizeof text,cur.name,&FONT_M,228);ux_display_text(60,0,&FONT_M,text,UX_TEXT); // patch name
-    ux_display_text(160,0,&FONT_M,CATEGORY[set.category],UX_MUTED); 
-    /*ux_fit(text,sizeof text,CATEGORY[set.category],&FONT_XS,MULTI_ON?47:90);ux_display_text(57,0,&FONT_XS,text,UX_MUTED); // category
-    if(MULTI_ON) {                       // the part the panel is on, and the output 
-        text[0]=0;
-        text_cat(text, QUAD_ON ? QUAD_NAME[cur_part] : cur_part ? "PART R" : "PART L");
-        text_cat(text, cell_value(X_LAYOUT) ? " ST" : " SP");
-        ux_display_text(198-ux_display_width(&FONT_XS,text),0,&FONT_XS,text,
-            UX_GREEN || QUAD_ON ? UX_AMBER : cur_part ? RGB(255,104,92) : RGB(104,224,132));   // Colour follows the part LEDs in Bitimbral. 
+    index_text(cur_index, text);
+    ux_display_text(6, 20, &FONT_S, text, UX_MUTED);
+    ux_display_text(160, 0, &FONT_M, CATEGORY[set.category], UX_MUTED);
+
+    label[0] = 0;
+    if (MULTI_ON) {
+        int_text((int32_t)cur_part + 1, num);
+        text_cat(label, num);
+        text_cat(label, ".");
     }
-    if(cur_dirty) ux_display_text(205,0,&FONT_XS,"EDIT",UX_AMBER);
-    */
-    ux_fit(text,sizeof text,cur.name,&FONT_M,228);ux_display_text(6,0,&FONT_M,text,UX_TEXT);
-    cv_blit(0,2);
+    text_cat(label, cur.name);
+
+    ux_fit(text, sizeof text, label, &FONT_M, 154);
+    ux_display_text(6, 0, &FONT_M, text, UX_TEXT);
+    cv_blit(0, 2);
 }
 
 static void ux_module(void)
