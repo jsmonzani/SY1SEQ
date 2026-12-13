@@ -81,7 +81,7 @@ static void settings_defaults(void)
 #define NPARTS 4u
 #define DELAY_LEN_B 16384u
 #define QUAD_DELAY_LEN 8192u            /* 0.186 s per side, four independent stereo delays */
-#define QUAD_CORE_VOICES 6u             /* parts 1+3 on core 0; 2+4 on core 1 */
+#define QUAD_CORE_VOICES 8u             /* parts 1+3 on core 0; 2+4 on core 1 */
 static s1_synth synth, synth_b, synth_c, synth_d;
 static s1_synth *const PART[NPARTS] = {&synth, &synth_b, &synth_c, &synth_d};
 /* Only the audio interrupt switches this arena, with both cores idle. Legacy modes retain their exact buffers. */
