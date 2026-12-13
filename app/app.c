@@ -821,7 +821,7 @@ static void other_select(uint32_t i)     /* a patch for the part the panel is no
     part_swap();
 }
 
-#include "quad.h"
+// #include "quad.h"
 
 static uint32_t category_position(uint32_t cat)   /* where a category is in the browser's order */
 {
@@ -977,6 +977,9 @@ static const page_t PAGES[] = {
 #define PAGE_GLOBAL 7u
 #define PAGE_SEQ 8u
 _Static_assert(NPAGES == 9u, "ui.ux_rows, other.ux_rows and nord.h's titles hold one entry per page");
+
+
+#include "quad.h"
 
 static const char *const LAYOUT[2] = {"SPLIT", "STEREO"};
 static const char *const BITIMBRAL_PARTS[2] = {"L", "R"};
@@ -1191,6 +1194,9 @@ static void focus_set(uint32_t part)     /* the panel and the keys follow this p
     }
     if (page == PAGE_GLOBAL) {
         ui.page = page; ui.row = row; ui.redraw = UX_ALL;
+    }
+    if (page < NPAGES) { // JSM force refresh anyway
+        ui.redraw = UX_ALL;
     }
 }
 
@@ -2125,7 +2131,7 @@ void app_frame(void)
             ui.redraw |= UX_GRAPH;
         }
         if (sig != seen) {
-            if ((seen & 3u) != (sig & 3u) && ann_on()) app_say("SEQ", sq_p_rec ? "RECORDING" : sq_p_run ? "PLAY" : "STOPPED");
+            if ((seen & 3u) != (sig & 3u) && ann_on()) app_say("SEQ", sq_p_rec ? "RECORDING" : sq_p_run ? "PLAY" : "HAS NOTES");
             seen = sig;
             ui.redraw |= UX_GRAPH | UX_CELLS | UX_FOOT;
         }

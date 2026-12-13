@@ -100,14 +100,25 @@ static void queue_mode_patches(void)
     }
 }
 
+// JSM don't change page on quad
 static void quad_focus(uint32_t part)
 {
     if (!QUAD_ON || part >= NPARTS || part == cur_part) return;
+    const uint32_t kept_page = ui.page;
+    const uint32_t kept_row = ui.row;
     quad_sync(); panel_capture(&quad_panel[cur_part]);
     cur_part = (uint8_t)part;
     panel_restore(&quad_panel[part]);
+    if (kept_page < NPAGES) {
+        ui.page = kept_page;
+        ui.row = kept_row < PAGES[kept_page].nrows ? kept_row : (uint32_t)(PAGES[kept_page].nrows - 1);
+        ui.ux_rows[ui.page] = (uint8_t)ui.row;
+        ui.ux_page = (uint8_t)ui.page;
+        ui.ux_row = (uint8_t)ui.row;
+    }
     w_focus = cur_part;
     set.quad_focus = cur_part; set_dirty = 1;
+    ui.redraw = UX_ALL;
     app_say(QUAD_NAME[part], cur.name);
 }
 
