@@ -9,6 +9,7 @@ An extension of SY1. Non official. Use at your own risk.
 - vu-meter / CPU meter
 - hold SAVE and save or load a pack of all 4 patches (4 slots of 4 patches taken at the end of the library)
 - backup of patches and the current midi sequence via tools/sy1_backup.html
+- sequences operations: on sequence, keep SEQ pressed and then F, G and A to quantise to 1/8, 1/16 and erase notes (quantization is 50% distance between the original timing and target timing, so you can keep some groove)
 
 ---
 

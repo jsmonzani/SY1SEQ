@@ -40,7 +40,11 @@ typedef struct {
 _Static_assert(sizeof(seq_t) <= 3840u, "seq_t exceeds ST_PAYLOAD_MAX");
 _Static_assert(SEQ_MAX_BARS * 96u <= 65535u, "a sequence's ticks must fit seqnote_t.time");
 
-enum { SQC_BARS, SQC_SIG, SQC_REC, SQC_PLAY, SQC_CLOSE, SQC_CLEAR_TRACK, SQC_CLEAR_ALL };
+enum {
+    SQC_BARS, SQC_SIG, SQC_REC, SQC_PLAY, SQC_CLOSE,
+    SQC_CLEAR_TRACK, SQC_CLEAR_ALL,
+    SQC_QUANT_8, SQC_QUANT_16, SQC_ERASE_STEP
+};
 enum { SQN_NONE, SQN_T1, SQN_T2, SQN_T3, SQN_T4, SQN_ALL, SQN_FULL };   /* notices for the status line */
 static const char *const SEQ_NOTICE[] = {"", "T.1 CLEARED", "T.2 CLEARED", "T.3 CLEARED", "T.4 CLEARED", "SEQ CLEARED", "SEQ FULL"};
 
@@ -130,6 +134,8 @@ static inline float metro_sample(void)
  * 8 KiB of it free). The other three stay in their store objects until selected. */
 static seq_t seq_cur;
 static volatile uint8_t sq_swap;         /* selecting another sequence: 0 idle, 1 asked (main loop), 2 audio parked (main loop swaps) */
+static volatile uint8_t sq_p_run, sq_p_rec, sq_p_active, sq_p_notice, sq_p_edit;
+static volatile uint8_t sq_erase_hold, sq_erase_track;
 
 static struct {                          /* audio interrupt only */
     uint8_t run, rec, armed, active;     /* armed: waiting for the next 1/16 to start (rec says as what) */
@@ -139,7 +145,6 @@ static struct {                          /* audio interrupt only */
 } sq;
 
 /* audio -> main loop */
-static volatile uint8_t sq_p_run, sq_p_rec, sq_p_active, sq_p_notice;
 static volatile uint16_t sq_p_pos, sq_p_len, sq_p_bar, sq_p_count, sq_p_tcount[4];
 static volatile uint8_t sq_dirty[NSEQ];
 static uint32_t sq_out[SEQ_OUT];
@@ -317,6 +322,118 @@ static void seq_fire(void)               /* the notes that end, then the notes t
     }
 }
 
+static void seq_quantize_track(uint32_t track, uint32_t grid_ticks, uint32_t tol_ticks)
+{
+    seq_t *const s = &seq_cur;
+    const uint32_t len = seq_len(s);
+    uint32_t i, changed = 0;
+
+    if (track >= 4u || grid_ticks == 0u || len == 0u)
+        return;
+
+    for (i = 0; i < s->count; i++) {
+        seqnote_t *const n = &s->note[i];
+        uint32_t t, prev_g, next_g, target, dist;
+        int32_t delta;
+
+        if ((uint32_t)n->track != track)
+            continue;
+
+        t = (uint32_t)n->time;
+        prev_g = (t / grid_ticks) * grid_ticks;
+        next_g = prev_g + grid_ticks;
+
+        if ((t - prev_g) <= (next_g - t)) {
+            target = prev_g;
+            dist = t - prev_g;
+        } else {
+            target = next_g;
+            dist = next_g - t;
+        }
+
+        /* Si la cible tombe exactement sur la fin de boucle, ramener à 0 */
+        if (target >= len) {
+            const uint32_t d_zero = len - t;
+            if (d_zero < dist) {
+                target = 0u;
+                dist = d_zero;
+            }
+        }
+
+        if (dist <= tol_ticks)
+            continue;
+
+        delta = (int32_t)target - (int32_t)t;
+        /* Rapprochement de 50% vers le timing cible */
+        {
+            int32_t step = delta / 2;
+            int32_t nt = (int32_t)t + step;
+            if (nt < 0) nt += (int32_t)len;
+            if ((uint32_t)nt >= len) nt %= (int32_t)len;
+            n->time = (uint16_t)nt;
+            changed = 1;
+        }
+    }
+
+    if (changed) {
+        sq_dirty[sq.active] = 1;
+        sq_p_edit++;
+        seq_recount();
+    }
+}
+
+/* Efface les notes de `track` qui sont jouées / démarrées à la position courante (sq.pos) */
+static void seq_erase_at_pos(uint32_t track)
+{
+    seq_t *const s = &seq_cur;
+    const uint32_t len = seq_len(s);
+    uint32_t i, k = 0, removed = 0;
+
+    if (track >= 4u || len == 0u)
+        return;
+
+    for (i = 0; i < s->count; i++) {
+        const seqnote_t n = s->note[i];
+        int hit = 0;
+
+        if ((uint32_t)n.track == track && n.duration > 0u && (uint32_t)n.time < len) {
+            if ((uint32_t)n.time == sq.pos) {
+                hit = 1;
+            } else if ((uint32_t)n.duration < len) {
+                const uint32_t start = (uint32_t)n.time;
+                const uint32_t end = (start + (uint32_t)n.duration) % len;
+                if (start < end) {
+                    hit = (sq.pos >= start && sq.pos < end);
+                } else {
+                    /* Note qui wrappe par-dessus la fin de la boucle */
+                    hit = (sq.pos >= start || sq.pos < end);
+                }
+            } else {
+                hit = 1;
+            }
+        }
+
+        if (hit) {
+            if (seq_sounding(track, n.note))
+                seq_note_end(track, n.note);
+            removed = 1;
+        } else {
+            s->note[k++] = n;
+        }
+    }
+
+    if (removed) {
+        for (i = k; i < s->count; i++)
+            s->note[i] = (seqnote_t){0};
+        s->count = (uint16_t)k;
+        for (i = 0; i < 128u; i++)
+            sq.open[track][i] = -1;
+        sq_dirty[sq.active] = 1;
+        seq_recount();
+    }
+}
+
+
 static void seq_tick(void)
 {
     const uint32_t tpb = seq_cur.sig3 ? 72u : 96u;
@@ -349,7 +466,10 @@ static void seq_tick(void)
     if (sq.rec && metro.bars_left > 0u && (sq.pos % METRO_TICKS_PER_BEAT) == 0u) {
         metro_trig();
     }
-
+    /* Si SEQ + 3e touche blanche est maintenu pendant la lecture + REC, on efface les notes de la part courante */
+    if (sq.run && sq.rec && sq_erase_hold) {
+        seq_erase_at_pos(sq_erase_track);
+    }
     seq_fire();
 }
 
@@ -402,7 +522,7 @@ static void seq_command(uint32_t cmd, int32_t arg)   /* audio interrupt, from th
             sq.pos = 0;
         sq_dirty[sq.active] = 1;
         break;
-case SQC_REC:                        /* recording: a second press stops; playing: it records on; stopped: it starts on the 1/16 */
+    case SQC_REC:                        /* recording: a second press stops; playing: it records on; stopped: it starts on the 1/16 */
         if (sq.rec) {
             sq.rec = sq.armed = 0;       /* stop recording, keep playing if it's playing */
             metro_stop();
@@ -439,7 +559,23 @@ case SQC_REC:                        /* recording: a second press stops; playing
         seq_remove(-1);
         sq_p_notice = SQN_ALL;
         break;
+    case SQC_QUANT_8:
+        /* Croche = 12 ticks (24 ticks / 2), tolérance +-1 ticks */
+        seq_quantize_track((uint32_t)arg, 12u, 1u);
+        break;
+    case SQC_QUANT_16:
+        /* Double croche = 6 ticks (24 ticks / 4), tolérance +-1 ticks */
+        seq_quantize_track((uint32_t)arg, 6u, 1u);
+        break;
+    case SQC_ERASE_STEP:
+        /* arg bit 8 = hold (1/0), bits 0..7 = track */
+        sq_erase_track = (uint8_t)(arg & 0xFF);
+        sq_erase_hold = (uint8_t)((arg >> 8) & 1u);
+        if (sq_erase_hold && sq.run && sq.rec)
+            seq_erase_at_pos(sq_erase_track);
+        break;
     }
+    
 }
 
 /* ------------------------------------------------------- main loop side --- */

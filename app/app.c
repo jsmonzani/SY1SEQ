@@ -624,6 +624,7 @@ static struct {
     uint32_t rec_ms, seq_until;
     uint8_t msg_priority;
     uint32_t ref_serial;
+    uint8_t seq_key_hint;
 } ui;
 
 enum { UX_HEAD = 1, UX_BAR = 2, UX_GRAPH = 4, UX_CELLS = 8, UX_FOOT = 16, UX_ALL = 31 };
@@ -1690,8 +1691,62 @@ static void input(void)
             focus_set(QUAD_ON ? (cur_part + (was & (1u << B_OCTUP) ? 1u : 3u)) % NPARTS : was & (1u << B_OCTUP) ? 1u : 0u);
     }
 
+    {
+        const uint32_t seq_held_on_page = (ui.page == PAGE_SEQ) && ((btn & (1u << B_SEQ)) != 0u);
+        const uint32_t w2 = white_key_index(2u); /* A */
+
+        if (seq_held_on_page) {
+            if (!ui.seq_key_hint) {
+                ui.seq_key_hint = 1u;
+                app_say_priority("F:Q1/8 G:Q1/16 A:DEL", 0, 1);
+            }
+        } else if (ui.seq_key_hint) {
+            ui.seq_key_hint = 0u;
+            seq_cmd(SQC_ERASE_STEP, (int32_t)seq_track());
+            ui.redraw = UX_ALL;
+        }
+
+        if (!(btn & (1u << B_SEQ)) && (ui.btn & (1u << B_SEQ))) {
+            if (ui.page == PAGE_SEQ)
+                ui.row = (ui.row + 1u) % PAGES[PAGE_SEQ].nrows;
+            else {
+                ui.page = PAGE_SEQ;
+                ui.row = ui.ux_rows[PAGE_SEQ];
+            }
+            if (ann_on())
+                say_page();
+            ui.redraw = UX_ALL;
+        }
+
+        if (seq_held_on_page && w2 < NKEYS) {
+            const uint8_t erase_active = (uint8_t)(((keys & (1u << w2)) != 0u) && sq_p_run && sq_p_rec);
+            const uint8_t prev_active = (uint8_t)(((ui.keys & (1u << w2)) != 0u) && sq_p_run && sq_p_rec);
+            if (erase_active != prev_active) {
+                seq_cmd(SQC_ERASE_STEP, (int32_t)(seq_track() | ((uint32_t)erase_active << 8)));
+            }
+        }
+    }    
     for (k = 0; k < NKEYS; k++) {            /* key 0 is F3 (MIDI 53) */
         const uint32_t bit = 1u << k;
+        if ((ui.page == PAGE_SEQ) && (btn & (1u << B_SEQ))) {
+            if ((keys & bit) && !(ui.keys & bit)) {
+if (k == white_key_index(0u)) {
+                    seq_cmd(SQC_QUANT_8, (int32_t)seq_track());
+                    ui.redraw = UX_ALL;
+                    app_say_priority("QUANTIZE 1/8", 0, 1);
+                } else if (k == white_key_index(1u)) {
+                    seq_cmd(SQC_QUANT_16, (int32_t)seq_track());
+                    ui.redraw = UX_ALL;
+                    app_say_priority("QUANTIZE 1/16", 0, 1);
+                } else if (k == white_key_index(2u)) {
+                    if (sq_p_run && sq_p_rec) {
+                        seq_cmd(SQC_ERASE_STEP, (int32_t)(seq_track() | (1u << 8)));
+                        app_say_priority("ERASE REC", 0, 1);
+                    }
+                }
+            }
+            continue;
+        }
         if (btn & (1u << B_SAVE)) {
             if ((keys & bit) && !(ui.keys & bit)) {
                 const uint32_t last_w = last_white_key();
@@ -1734,7 +1789,8 @@ static void input(void)
         uint32_t pg;
         if (!(btn & bit) || (ui.btn & bit))
             continue;
-        if (k == B_ARP || k == B_OCTDN || k == B_OCTUP || k == B_REC)
+        //if (k == B_ARP || k == B_OCTDN || k == B_OCTUP || k == B_REC)
+        if (k == B_ARP || k == B_OCTDN || k == B_OCTUP || k == B_REC || k == B_SEQ)
             continue;
         for (pg = 0; pg < NPAGES && PAGES[pg].button != k; pg++) {}
         if (pg < NPAGES) {                   /* a page; again: its next row */
@@ -2295,6 +2351,7 @@ void app_ui_init(void)
     ui.ux_last_id = X_NONE;
     ui.ux_page = (uint8_t)ui.page;
     ui.ux_row = (uint8_t)ui.row;
+    ui.seq_key_hint = 0;
     ux_cache_valid = 0;
     touch_on(1);
     lcd_fill(0, 0, 240, 240, C_BLACK);
@@ -2386,8 +2443,8 @@ void app_frame(void)
     {                                        /* the sequencer: its notices, and a redraw when what the SEQ page shows moved */
         static uint32_t seen;
         const uint8_t notice = sq_p_notice;
-        const uint32_t sig = (uint32_t)sq_p_run | (uint32_t)sq_p_rec << 1 | (uint32_t)sq_p_bar << 2 | (uint32_t)sq_p_count << 12 |
-                             (uint32_t)sq_p_active << 22;
+        const uint32_t sig = (uint32_t)sq_p_run | (uint32_t)sq_p_rec << 1 | (uint32_t)sq_p_bar << 2 |
+                            (uint32_t)sq_p_count << 12 | (uint32_t)sq_p_active << 22 | (uint32_t)sq_p_edit << 24;
         if (notice) {
             sq_p_notice = 0;
             ui.seq_notice = notice;
@@ -2401,6 +2458,10 @@ void app_frame(void)
         }
         if (sig != seen) {
             if ((seen & 3u) != (sig & 3u) && ann_on()) app_say("SEQ", sq_p_rec ? "RECORDING" : sq_p_run ? "PLAY" : "HAS NOTES");
+            if (((seen >> 24) & 0xFFu) != ((sig >> 24) & 0xFFu)) {
+                ux_cache_valid = 0;
+                ui.redraw = UX_ALL;
+            }
             seen = sig;
             ui.redraw |= UX_GRAPH | UX_CELLS | UX_FOOT;
         }
@@ -2408,7 +2469,6 @@ void app_frame(void)
     seq_frame();
     {
         static uint8_t last_seq_active = 0xFFu;
-        seq_frame();
         if (sq_p_active != last_seq_active) {
             const uint16_t seq_bpm = seq_cur.bpm;
             last_seq_active = sq_p_active;
