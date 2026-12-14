@@ -35,6 +35,7 @@ typedef struct {
     uint8_t bars;       /* 1 .. 255 */
     uint8_t sig3;       /* 0: 4/4 (96 ticks a bar), 1: 3/4 (72) */
     seqnote_t note[SEQSIZE];
+    uint16_t bpm;       /* appended at end for backward compatibility (30 .. 300) */
 } seq_t;
 _Static_assert(sizeof(seq_t) <= 3840u, "seq_t exceeds ST_PAYLOAD_MAX");
 _Static_assert(SEQ_MAX_BARS * 96u <= 65535u, "a sequence's ticks must fit seqnote_t.time");
@@ -481,12 +482,22 @@ static int32_t seq_edit(uint32_t which, int32_t d)
 
 static uint32_t seq_free(void) { return SEQSIZE - (uint32_t)sq_p_count; }
 
+static void seq_sync_bpm_before_save(void)
+{
+    const uint32_t active_bpm = ext_tempo ? ext_tempo : (uint32_t)set.tempo;
+    if (active_bpm >= 30u && active_bpm <= 300u)
+        seq_cur.bpm = (uint16_t)active_bpm;
+    else if (seq_cur.bpm < 30u || seq_cur.bpm > 300u)
+        seq_cur.bpm = 120u;
+}
+
 /* Flash: one store object per sequence, written when nothing sounds and nothing is being played. */
 static void seq_save_pending(void)
 {
     const uint32_t i = sq.active;       /* only the one in RAM can have changed */
     if (sq_dirty[i]) {
         sq_dirty[i] = 0;
+        seq_sync_bpm_before_save();
         if (plat_store_save(OBJ_SEQ0 + i, &seq_cur, sizeof seq_cur))
             sq_dirty[i] = 1;             /* failed (-8: pool full ...): try again later */
     }
@@ -507,6 +518,7 @@ static void seq_defaults(seq_t *s)
     s->count = 0;
     s->bars = 8;
     s->sig3 = 0;
+    s->bpm = (set.tempo >= 30u && set.tempo <= 300u) ? set.tempo : 120u;
     for (i = 0; i < SEQSIZE; i++)
         s->note[i] = (seqnote_t){0};
 }
@@ -533,16 +545,22 @@ static void seq_validate(seq_t *s)       /* a stored sequence is trusted only af
     for (i = k; i < SEQSIZE; i++)
         s->note[i] = (seqnote_t){0};
     s->count = (uint16_t)k;
+    if (s->bpm < 30u || s->bpm > 300u)
+        s->bpm = (set.tempo >= 30u && set.tempo <= 300u) ? set.tempo : 120u;
 }
 
 static void seq_load(uint32_t i)         /* into seq_cur; the audio side is parked or not running yet */
 {
+    enum { SEQ_LEGACY_BYTES = sizeof(seq_t) - sizeof(uint16_t) }; // make it compatible with old sequences without a tempo
     uint32_t t, n;
     const int got = plat_store_load(OBJ_SEQ0 + i, &seq_cur, sizeof seq_cur);
-    if (got != (int)sizeof seq_cur || seq_cur.magic != SEQ_MAGIC)
+    if ((got != (int)sizeof seq_cur && got != (int)SEQ_LEGACY_BYTES) || seq_cur.magic != SEQ_MAGIC) {
         seq_defaults(&seq_cur);
-    else
+    } else {
+        if (got == (int)SEQ_LEGACY_BYTES)
+            seq_cur.bpm = (set.tempo >= 30u && set.tempo <= 300u) ? set.tempo : 120u;
         seq_validate(&seq_cur);
+    }
     seq_ui_bars[i] = seq_cur.bars;
     seq_ui_sig[i] = seq_cur.sig3;
     sq_dirty[i] = 0;
@@ -579,6 +597,7 @@ static void seq_frame(void)
         const uint32_t from = sq.active;
         if (sq_dirty[from]) {
             ev_push_to(0, EV_PANIC, 0, 0);    /* the flash write stops the sound a moment */
+            seq_sync_bpm_before_save();
             if (plat_store_save(OBJ_SEQ0 + from, &seq_cur, sizeof seq_cur)) {
                 seq_ui_sel = (uint8_t)from;
                 sq_swap = 0;

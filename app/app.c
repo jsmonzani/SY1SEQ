@@ -1311,13 +1311,6 @@ static void cell_edit(uint32_t id, int32_t d)
         v = clamp(variations[cur_part].position + d, 0, VARIATION_COUNT);
         if (v == variations[cur_part].position) return;
         variation_select(v);
-    } else if (id == X_TEMPO) {
-        v = clamp((int32_t)set.tempo + d, 30, 300);
-        if (v == (int32_t)set.tempo)
-            return;
-        set.tempo = (uint16_t)v;
-        set_dirty = 1;
-        ev_push(EV_TEMPO, 0, v);
     } else if (id == X_VOICES) {
         v = clamp((int32_t)set.voices + (d > 0 ? 1 : -1), 1, QUAD_ON ? (int32_t)(QUAD_CORE_VOICES - set.quad[cur_part ^ 2u].voices) : S1_MAX_VOICES);
         if (v == (int32_t)set.voices)
@@ -1373,6 +1366,15 @@ static void cell_edit(uint32_t id, int32_t d)
         refresh_dirty();
         set.category = CAT_ALL;
         set_dirty = 1;
+    } else if (id == X_TEMPO) {
+        v = clamp((int32_t)set.tempo + d, 30, 300);
+        if (v == (int32_t)set.tempo)
+            return;
+        set.tempo = (uint16_t)v;
+        set_dirty = 1;
+        seq_cur.bpm = (uint16_t)v;
+        sq_dirty[seq_ui_sel] = 1;
+        ev_push(EV_TEMPO, 0, v);        
     } else {
         v = clamp(cur.values[id] + d, s1_param_min[id], s1_param_max[id]);
         if (v == cur.values[id])
@@ -2354,6 +2356,20 @@ void app_frame(void)
         }
     }
     seq_frame();
+    {
+        static uint8_t last_seq_active = 0xFFu;
+        seq_frame();
+        if (sq_p_active != last_seq_active) {
+            const uint16_t seq_bpm = seq_cur.bpm;
+            last_seq_active = sq_p_active;
+            if (seq_bpm >= 30u && seq_bpm <= 300u && (uint32_t)seq_bpm != (uint32_t)set.tempo) {
+                set.tempo = seq_bpm;
+                set_dirty = 1;
+                ev_push(EV_TEMPO, 0, (int32_t)seq_bpm);
+                ui.redraw |= UX_GRAPH | UX_CELLS | UX_FOOT;
+            }
+        }
+    }
     if (seq_any_dirty() && !sq_swap && !sq_p_run && ev_r == ev_w && !ui.keys && !all_voices() && now - last_seq_save >= 5000u) {
         last_seq_save = now;             /* the flash write stops the sound a moment: only when nothing is going on */
         seq_save_pending();
