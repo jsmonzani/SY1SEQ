@@ -2106,6 +2106,56 @@ int app_sysex(const uint8_t *p, uint32_t n)   /* main loop: the bytes between F0
         d[3] = (uint8_t)(BANK_SLOTS >> 7);
         d[4] = 15u;                           /* bit 0: records; bit 1: parts; bit 2: QUAD; bit 3: Bitimbral settings */
         sysex_reply(0x43, d, 5);
+    } else if (p[4] == 0x0Cu && n >= 6u) {   /* current sequence (seq_cur) for MIDI export, no heap */
+        const uint8_t sub = p[5];
+        if (sub == 0u) {
+            /* Metadata: [bars, sig3, count_lo, count_hi, bpm_lo, bpm_hi, active_seq_idx] */
+            const uint16_t bpm = (seq_cur.bpm >= 30u && seq_cur.bpm <= 300u) ? seq_cur.bpm : (uint16_t)set.tempo;
+            d[0] = seq_cur.bars & 0x7Fu;
+            d[1] = seq_cur.sig3 & 0x01u;
+            d[2] = (uint8_t)(seq_cur.count & 0x7Fu);
+            d[3] = (uint8_t)((seq_cur.count >> 7) & 0x7Fu);
+            d[4] = (uint8_t)(bpm & 0x7Fu);
+            d[5] = (uint8_t)((bpm >> 7) & 0x7Fu);
+            d[6] = sq.active & 0x7Fu;
+            sysex_reply(0x4C, d, 7);
+            return 1;
+        } else if (sub == 1u && n >= 8u) {
+            /* Chunk of up to 16 notes (128 bytes raw -> 144 bytes 7-bit packed) */
+            enum { CHUNK_NOTES = 16u, CHUNK_RAW = CHUNK_NOTES * sizeof(seqnote_t) };
+            static uint8_t chunk_frame[10u + ((CHUNK_RAW + 6u) / 7u) * 8u + 1u];
+            const uint32_t start = (uint32_t)(p[6] & 0x7Fu) | ((uint32_t)(p[7] & 0x7Fu) << 7);
+            uint32_t n_notes = 0u;
+            if (start < (uint32_t)seq_cur.count) {
+                n_notes = (uint32_t)seq_cur.count - start;
+                if (n_notes > CHUNK_NOTES) n_notes = CHUNK_NOTES;
+            }
+            {
+                const uint32_t raw_len = n_notes * (uint32_t)sizeof(seqnote_t);
+                const uint8_t *raw = (const uint8_t *)&seq_cur.note[start];
+                uint32_t k = 0u, i, j;
+
+                chunk_frame[k++] = 0xF0;
+                chunk_frame[k++] = 0x7D; chunk_frame[k++] = 0x53; chunk_frame[k++] = 0x59; chunk_frame[k++] = 0x31;
+                chunk_frame[k++] = 0x4C;
+                chunk_frame[k++] = 1u;
+                chunk_frame[k++] = p[6] & 0x7Fu;
+                chunk_frame[k++] = p[7] & 0x7Fu;
+                chunk_frame[k++] = (uint8_t)n_notes;
+
+                for (i = 0u; i < raw_len; i += 7u) {
+                    uint8_t top = 0u;
+                    for (j = 0u; j < 7u && i + j < raw_len; j++)
+                        top |= (uint8_t)(((raw[i + j] >> 7) & 1u) << j);
+                    chunk_frame[k++] = top;
+                    for (j = 0u; j < 7u; j++)
+                        chunk_frame[k++] = (i + j < raw_len) ? (raw[i + j] & 0x7Fu) : 0u;
+                }
+                chunk_frame[k++] = 0xF7;
+                plat_sysex_send(chunk_frame, k);
+            }
+            return 1;
+        }
     } else
         return 0;
     ui.redraw = UX_ALL;

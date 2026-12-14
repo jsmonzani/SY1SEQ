@@ -101,6 +101,7 @@
   }
   .actions {
     display: flex;
+    flex-wrap: wrap;
     gap: 0.75rem;
     margin-bottom: 1.25rem;
   }
@@ -121,6 +122,7 @@
     background: var(--accent);
     color: #fff;
     flex: 1;
+    min-width: 180px;
   }
   .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
   .btn-secondary {
@@ -178,7 +180,7 @@
 <body>
 <div class="container">
   <h1>SY1 Backup <span style="font-size:0.8rem;color:var(--muted);font-weight:normal;">WebMIDI</span></h1>
-  <p class="subtitle">Back up Oxo Synth2 / FM-1 patches in <code>.sy1</code> format into a downloadable <code>.zip</code> archive.</p>
+  <p class="subtitle">Back up Oxo Synth2 / FM-1 patches in <code>.sy1</code> format or export the active sequence as a 4-track <code>.mid</code> file.</p>
 
   <div class="grid">
     <div>
@@ -204,6 +206,7 @@
   <div class="actions">
     <button id="btnRefresh" class="btn-secondary" title="Refresh MIDI ports">Refresh Ports</button>
     <button id="btnBackup" class="btn-primary">Start Backup (.zip)</button>
+    <button id="btnExportMidi" class="btn-secondary">Export Active Seq (.mid)</button>
     <button id="btnCancel" class="btn-danger" style="display:none;">Cancel</button>
   </div>
 
@@ -226,12 +229,17 @@
   const PAYLOAD_LEN = 226;
   const NPARAMS = 99;
 
+  const SEQ_CHUNK_NOTES = 16;
+  const SEQNOTE_BYTES = 8;
+  const TICKS_PER_QUARTER = 24;
+
   const midiInSelect = document.getElementById("midiIn");
   const midiOutSelect = document.getElementById("midiOut");
   const packsOnlyCheck = document.getElementById("packsOnly");
   const zipNameInput = document.getElementById("zipName");
   const btnRefresh = document.getElementById("btnRefresh");
   const btnBackup = document.getElementById("btnBackup");
+  const btnExportMidi = document.getElementById("btnExportMidi");
   const btnCancel = document.getElementById("btnCancel");
   const progressFill = document.getElementById("progressFill");
   const statusText = document.getElementById("statusText");
@@ -296,6 +304,7 @@
     if (!navigator.requestMIDIAccess) {
       log("Error: WebMIDI is not supported by this browser. Please use Google Chrome.", "log-err");
       btnBackup.disabled = true;
+      btnExportMidi.disabled = true;
       return;
     }
     try {
@@ -306,6 +315,7 @@
     } catch (err) {
       log("SysEx access denied or unavailable: " + err.message, "log-err");
       btnBackup.disabled = true;
+      btnExportMidi.disabled = true;
     }
   }
 
@@ -366,23 +376,269 @@
     return out.slice(0, outIdx);
   }
 
+  function parseNotesBuffer(buf, count) {
+    const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+    const notes = [];
+    for (let i = 0; i < count; i++) {
+      const off = i * SEQNOTE_BYTES;
+      if (off + SEQNOTE_BYTES > buf.byteLength) break;
+      const time = view.getUint16(off + 0, true);
+      const duration = view.getUint16(off + 2, true);
+      const note = buf[off + 4] & 0x7F;
+      const velocity = buf[off + 5] & 0x7F;
+      const track = buf[off + 6] & 0x03;
+      if (duration > 0 && velocity > 0) {
+        notes.push({ time, duration, note, velocity, track });
+      }
+    }
+    return notes;
+  }
+
+  async function readActiveSequenceChunked(input, output, onProgress) {
+    // Sub-command 0: metadata [bars, sig3, count_lo, count_hi, bpm_lo, bpm_hi, (optional) seq_idx]
+    const meta = await ask(input, output, [...HEAD, 0x0C, 0x00], 0x4C, 2000);
+    if (!meta || meta.length < 6) {
+      throw new Error("Timeout or invalid metadata response for active sequence (0x0C sub 0).");
+    }
+
+    const bars = Math.max(1, meta[0] & 0x7F);
+    const sig3 = meta[1] & 0x01;
+    const count = (meta[2] & 0x7F) | ((meta[3] & 0x7F) << 7);
+    const bpmRaw = (meta[4] & 0x7F) | ((meta[5] & 0x7F) << 7);
+    const bpm = (bpmRaw >= 30 && bpmRaw <= 300) ? bpmRaw : 120;
+    const seqNum = (meta.length >= 7 && (meta[6] & 0x7F) < 4) ? ((meta[6] & 0x7F) + 1) : null;
+    const ticksPerBar = sig3 ? 72 : 96;
+    const seqLenTicks = bars * ticksPerBar;
+
+    const allNotes = [];
+    for (let start = 0; start < count; start += SEQ_CHUNK_NOTES) {
+      if (cancelRequested) {
+        throw new Error("Canceled by user.");
+      }
+      const lo7 = start & 0x7F;
+      const hi7 = (start >> 7) & 0x7F;
+      const chunkReply = await ask(input, output, [...HEAD, 0x0C, 0x01, lo7, hi7], 0x4C, 2000, [0x01, lo7, hi7]);
+      if (!chunkReply || chunkReply.length < 4) {
+        throw new Error(`Timeout or invalid response reading sequence notes at offset ${start}.`);
+      }
+
+      const nNotes = chunkReply[3] & 0x7F;
+      if (nNotes > 0) {
+        const expectedBytes = nNotes * SEQNOTE_BYTES;
+        const unpacked = unpack7Bit(chunkReply.slice(4), expectedBytes);
+        if (unpacked.length < expectedBytes) {
+          throw new Error(`Incomplete note chunk at offset ${start} (${unpacked.length}/${expectedBytes} bytes).`);
+        }
+        allNotes.push(...parseNotesBuffer(unpacked, nNotes));
+      }
+
+      if (onProgress) {
+        const done = Math.min(start + SEQ_CHUNK_NOTES, count);
+        onProgress(done, count);
+      }
+    }
+
+    if (count === 0 && onProgress) {
+      onProgress(0, 0);
+    }
+
+    return { seqNum, bars, sig3, bpm, seqLenTicks, notes: allNotes };
+  }
+
+  function encodeVlq(value) {
+    let v = Math.max(0, value >>> 0);
+    const stack = [v & 0x7F];
+    v >>= 7;
+    while (v > 0) {
+      stack.push((v & 0x7F) | 0x80);
+      v >>= 7;
+    }
+    return stack.reverse();
+  }
+
+  function makeTrackChunk(trackBytes) {
+    const len = trackBytes.length;
+    const chunk = new Uint8Array(8 + len);
+    chunk[0] = 0x4D; chunk[1] = 0x54; chunk[2] = 0x72; chunk[3] = 0x6B; // "MTrk"
+    chunk[4] = (len >>> 24) & 0xFF;
+    chunk[5] = (len >>> 16) & 0xFF;
+    chunk[6] = (len >>> 8) & 0xFF;
+    chunk[7] = len & 0xFF;
+    chunk.set(trackBytes, 8);
+    return chunk;
+  }
+
+  // SMF Format 1: Track 0 = shared tempo map, Tracks 1..4 = Parts 1..4 on MIDI channels 1..4 (Note On/Off only)
+  function buildFourTrackMidi(notes, bpm, seqLenTicks) {
+    const safeBpm = Math.max(30, Math.min(300, Math.round(bpm || 120)));
+    const usPerQuarter = Math.max(1, Math.round(60000000 / safeBpm));
+
+    // Track 0: Tempo track
+    const tempoTrackData = [
+      0x00, 0xFF, 0x51, 0x03,
+      (usPerQuarter >> 16) & 0xFF,
+      (usPerQuarter >> 8) & 0xFF,
+      usPerQuarter & 0xFF,
+      ...encodeVlq(seqLenTicks),
+      0xFF, 0x2F, 0x00
+    ];
+    const chunks = [makeTrackChunk(tempoTrackData)];
+
+    // Tracks 1..4: Part 0..3 -> MIDI Channel 0..3 (Channels 1..4)
+    for (let part = 0; part < 4; part++) {
+      const ch = part & 0x0F;
+      const partNotes = notes.filter(n => n.track === part);
+      const events = [];
+
+      for (const n of partNotes) {
+        const startTick = Math.min(n.time, Math.max(0, seqLenTicks - 1));
+        const endTick = Math.min(n.time + n.duration, seqLenTicks);
+        const safeEnd = endTick > startTick ? endTick : Math.min(startTick + 1, seqLenTicks);
+
+        events.push({
+          tick: safeEnd,
+          order: 0,
+          bytes: [0x80 | ch, n.note & 0x7F, 0x00]
+        });
+        events.push({
+          tick: startTick,
+          order: 1,
+          bytes: [0x90 | ch, n.note & 0x7F, Math.max(1, Math.min(127, n.velocity))]
+        });
+      }
+
+      events.sort((a, b) => (a.tick - b.tick) || (a.order - b.order));
+
+      const trackData = [];
+      let lastTick = 0;
+      for (const ev of events) {
+        const delta = Math.max(0, ev.tick - lastTick);
+        lastTick = ev.tick;
+        trackData.push(...encodeVlq(delta), ...ev.bytes);
+      }
+
+      const endDelta = Math.max(0, seqLenTicks - lastTick);
+      trackData.push(...encodeVlq(endDelta), 0xFF, 0x2F, 0x00);
+      chunks.push(makeTrackChunk(trackData));
+    }
+
+    // MThd: Format 1, 5 tracks (1 tempo + 4 parts), division = 24 ppqn
+    const totalTracks = chunks.length;
+    const header = new Uint8Array([
+      0x4D, 0x54, 0x68, 0x64,
+      0x00, 0x00, 0x00, 0x06,
+      0x00, 0x01,
+      (totalTracks >> 8) & 0xFF,
+      totalTracks & 0xFF,
+      (TICKS_PER_QUARTER >> 8) & 0xFF,
+      TICKS_PER_QUARTER & 0xFF
+    ]);
+
+    const totalLen = header.length + chunks.reduce((acc, c) => acc + c.length, 0);
+    const out = new Uint8Array(totalLen);
+    out.set(header, 0);
+    let offset = header.length;
+    for (const c of chunks) {
+      out.set(c, offset);
+      offset += c.length;
+    }
+    return out;
+  }
+
+  function triggerRawDownload(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
+
+  async function runMidiExport() {
+    if (!midiAccess) return;
+    const input = midiAccess.inputs.get(midiInSelect.value);
+    const output = midiAccess.outputs.get(midiOutSelect.value);
+
+    if (!input || !output) {
+      log("Please select both a MIDI input and output port.", "log-err");
+      return;
+    }
+
+    clearLog();
+    cancelRequested = false;
+    btnBackup.disabled = true;
+    btnExportMidi.disabled = true;
+    btnRefresh.disabled = true;
+    packsOnlyCheck.disabled = true;
+    btnCancel.style.display = "inline-block";
+    progressFill.style.width = "0%";
+    counterText.textContent = "0 / 0";
+
+    try {
+      await input.open();
+      await output.open();
+
+      statusText.textContent = "Checking SY1 connection...";
+      const info = await ask(input, output, [...HEAD, 0x03], 0x43, 3000);
+      if (!info) {
+        throw new Error(`${output.name} does not answer as SY1.`);
+      }
+
+      statusText.textContent = "Reading active sequence...";
+      const seqData = await readActiveSequenceChunked(input, output, (done, total) => {
+        counterText.textContent = `${done} / ${total}`;
+        progressFill.style.width = total > 0 ? `${Math.round((done / total) * 100)}%` : "100%";
+      });
+
+      const prefix = seqData.seqNum !== null ? `seq${seqData.seqNum}` : "seq";
+      const fileName = `${prefix}-${seqData.bpm}bpm.mid`;
+
+      log(
+        `Sequence${seqData.seqNum !== null ? " " + seqData.seqNum : ""}: ${seqData.bars} bars (${seqData.sig3 ? "3/4" : "4/4"}), ${seqData.bpm} BPM, ${seqData.notes.length} note(s).`,
+        "log-info"
+      );
+
+      for (let part = 0; part < 4; part++) {
+        const countPart = seqData.notes.filter(n => n.track === part).length;
+        log(`Track ${part + 1} (Part ${part + 1}, MIDI Ch ${part + 1}): ${countPart} note(s)`);
+      }
+
+      const midiBytes = buildFourTrackMidi(seqData.notes, seqData.bpm, seqData.seqLenTicks);
+      const midiBlob = new Blob([midiBytes], { type: "audio/midi" });
+      triggerRawDownload(midiBlob, fileName);
+
+      progressFill.style.width = "100%";
+      log(`Success: exported ${fileName}.`, "log-ok");
+      statusText.textContent = `Done (${fileName})`;
+    } catch (err) {
+      log("Error: " + err.message, "log-err");
+      statusText.textContent = "Error";
+    } finally {
+      btnBackup.disabled = false;
+      btnExportMidi.disabled = false;
+      btnRefresh.disabled = false;
+      packsOnlyCheck.disabled = false;
+      btnCancel.style.display = "none";
+    }
+  }
+
   async function readSlotRecord(input, output, slot) {
     const lo7 = slot & 0x7F;
     const hi7 = (slot >> 7) & 0x7F;
 
-    // Part 0: bytes 0..118 (119 bytes)
     const r0 = await ask(input, output, [...HEAD, 0x07, lo7, hi7, 0], 0x47, 2000, [lo7, hi7, 0]);
     if (!r0 || r0.length < 4) {
       throw new Error(`Timeout or invalid response reading slot ${slot + 1} (part 0).`);
     }
-    if (r0[3] !== 1) return null; // empty slot
+    if (r0[3] !== 1) return null;
 
     const part0 = unpack7Bit(r0.slice(4), 119);
     if (part0.length !== 119) {
       throw new Error(`Incomplete part 0 for slot ${slot + 1} (${part0.length} bytes).`);
     }
 
-    // Part 1: bytes 119..225 (107 bytes)
     const r1 = await ask(input, output, [...HEAD, 0x07, lo7, hi7, 1], 0x47, 2000, [lo7, hi7, 1]);
     if (!r1 || r1.length < 4 || r1[3] !== 1) {
       throw new Error(`Timeout or invalid response reading slot ${slot + 1} (part 1).`);
@@ -402,7 +658,6 @@
   }
 
   function recordToSy1(record) {
-    // ASCII / Latin-1 name at bytes [4..27]
     let nameEnd = 4;
     while (nameEnd < 28 && record[nameEnd] !== 0) nameEnd++;
     let name = "";
@@ -411,7 +666,6 @@
     }
     name = name.trim() || "Untitled";
 
-    // 99 int16 little-endian values at bytes [28..225]
     const view = new DataView(record.buffer, record.byteOffset, record.byteLength);
     const lines = [name, "ver=113"];
     for (let idx = 0; idx < NPARAMS; idx++) {
@@ -419,9 +673,7 @@
       lines.push(`${idx},${val}`);
     }
 
-    const text = lines.join("
-") + "
-";
+    const text = lines.join("\n") + "\n";
     const bytes = new Uint8Array(text.length);
     for (let i = 0; i < text.length; i++) {
       bytes[i] = text.charCodeAt(i) & 0xFF;
@@ -429,7 +681,6 @@
     return { name, bytes };
   }
 
-  // Standalone ZIP builder (no external dependency, STORE mode)
   const CRC_TABLE = (() => {
     const t = new Uint32Array(256);
     for (let n = 0; n < 256; n++) {
@@ -465,7 +716,6 @@
       const data = f.data;
       const crc = crc32(data);
 
-      // Local File Header (30 bytes + filename)
       const lfh = new Uint8Array(30 + nameBytes.length);
       const lv = new DataView(lfh.buffer);
       lv.setUint32(0, 0x04034b50, true);
@@ -483,7 +733,6 @@
 
       localChunks.push(lfh, data);
 
-      // Central Directory Header (46 bytes + filename)
       const cdh = new Uint8Array(46 + nameBytes.length);
       const cv = new DataView(cdh.buffer);
       cv.setUint32(0, 0x02014b50, true);
@@ -511,7 +760,6 @@
 
     const centralDirSize = centralChunks.reduce((acc, c) => acc + c.length, 0);
 
-    // End of Central Directory Record (22 bytes)
     const eocd = new Uint8Array(22);
     const ev = new DataView(eocd.buffer);
     ev.setUint32(0, 0x06054b50, true);
@@ -528,14 +776,7 @@
 
   function triggerDownload(blob, filename) {
     const cleanName = filename.trim().endsWith(".zip") ? filename.trim() : (filename.trim() || "sy1_backup") + ".zip";
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = cleanName;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    triggerRawDownload(blob, cleanName);
   }
 
   async function runBackup() {
@@ -551,6 +792,7 @@
     clearLog();
     cancelRequested = false;
     btnBackup.disabled = true;
+    btnExportMidi.disabled = true;
     btnRefresh.disabled = true;
     packsOnlyCheck.disabled = true;
     btnCancel.style.display = "inline-block";
@@ -617,6 +859,7 @@
       statusText.textContent = "Error";
     } finally {
       btnBackup.disabled = false;
+      btnExportMidi.disabled = false;
       btnRefresh.disabled = false;
       packsOnlyCheck.disabled = false;
       btnCancel.style.display = "none";
@@ -625,6 +868,7 @@
 
   btnRefresh.addEventListener("click", populatePorts);
   btnBackup.addEventListener("click", runBackup);
+  btnExportMidi.addEventListener("click", runMidiExport);
   btnCancel.addEventListener("click", () => { cancelRequested = true; });
 
   initMIDI();
