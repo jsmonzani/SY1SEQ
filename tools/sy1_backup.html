@@ -1,0 +1,634 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SY1 Backup — FM-1 WebMIDI</title>
+<style>
+  :root {
+    --bg: #121417;
+    --panel: #1b1f24;
+    --border: #2c323a;
+    --text: #e6edf3;
+    --muted: #8b949e;
+    --accent: #3b82f6;
+    --accent-hover: #2563eb;
+    --success: #22c55e;
+    --danger: #ef4444;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 2rem;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    display: flex;
+    justify-content: center;
+  }
+  .container {
+    width: 100%;
+    max-width: 720px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 1.75rem;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+  }
+  h1 {
+    margin: 0 0 0.25rem 0;
+    font-size: 1.4rem;
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+  }
+  .subtitle {
+    margin: 0 0 1.5rem 0;
+    color: var(--muted);
+    font-size: 0.9rem;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1rem;
+    margin-bottom: 1.25rem;
+  }
+  label {
+    display: block;
+    font-size: 0.8rem;
+    color: var(--muted);
+    margin-bottom: 0.35rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+  select, input[type="text"] {
+    width: 100%;
+    padding: 0.6rem 0.75rem;
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    font-size: 0.9rem;
+  }
+  .options {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.9rem 1rem;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    margin-bottom: 1.25rem;
+  }
+  .checkbox-label {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    cursor: pointer;
+    font-size: 0.95rem;
+    color: var(--text);
+    text-transform: none;
+    letter-spacing: normal;
+    margin: 0;
+  }
+  .checkbox-label input {
+    width: 16px;
+    height: 16px;
+    accent-color: var(--accent);
+  }
+  .actions {
+    display: flex;
+    gap: 0.75rem;
+    margin-bottom: 1.25rem;
+  }
+  button {
+    padding: 0.7rem 1.2rem;
+    border: none;
+    border-radius: 6px;
+    font-size: 0.95rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s, opacity 0.15s;
+  }
+  button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  .btn-primary {
+    background: var(--accent);
+    color: #fff;
+    flex: 1;
+  }
+  .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
+  .btn-secondary {
+    background: #2c323a;
+    color: var(--text);
+  }
+  .btn-secondary:hover:not(:disabled) { background: #38404a; }
+  .btn-danger {
+    background: var(--danger);
+    color: #fff;
+  }
+  .progress-wrap {
+    margin-bottom: 1rem;
+  }
+  .progress-bar {
+    width: 100%;
+    height: 8px;
+    background: var(--bg);
+    border-radius: 4px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+  }
+  .progress-fill {
+    height: 100%;
+    width: 0%;
+    background: var(--success);
+    transition: width 0.1s linear;
+  }
+  .status-line {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.85rem;
+    color: var(--muted);
+    margin-top: 0.4rem;
+  }
+  #log {
+    width: 100%;
+    height: 260px;
+    background: #0b0d10;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 0.75rem;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.82rem;
+    line-height: 1.45;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    color: #c9d1d9;
+  }
+  .log-err { color: #f87171; }
+  .log-ok { color: #4ade80; }
+  .log-info { color: #60a5fa; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>SY1 Backup <span style="font-size:0.8rem;color:var(--muted);font-weight:normal;">WebMIDI</span></h1>
+  <p class="subtitle">Back up Oxo Synth2 / FM-1 patches in <code>.sy1</code> format into a downloadable <code>.zip</code> archive.</p>
+
+  <div class="grid">
+    <div>
+      <label for="midiIn">MIDI Input (FM-1 / SY1)</label>
+      <select id="midiIn"></select>
+    </div>
+    <div>
+      <label for="midiOut">MIDI Output (FM-1 / SY1)</label>
+      <select id="midiOut"></select>
+    </div>
+  </div>
+
+  <div class="options">
+    <label class="checkbox-label">
+      <input type="checkbox" id="packsOnly">
+      <span><strong>--packs</strong> mode (only the last 16 slots: 241 to 256)</span>
+    </label>
+    <div style="min-width: 180px;">
+      <input type="text" id="zipName" value="sy1_backup.zip" placeholder="Output .zip filename">
+    </div>
+  </div>
+
+  <div class="actions">
+    <button id="btnRefresh" class="btn-secondary" title="Refresh MIDI ports">Refresh Ports</button>
+    <button id="btnBackup" class="btn-primary">Start Backup (.zip)</button>
+    <button id="btnCancel" class="btn-danger" style="display:none;">Cancel</button>
+  </div>
+
+  <div class="progress-wrap">
+    <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+    <div class="status-line">
+      <span id="statusText">Ready</span>
+      <span id="counterText">0 / 256</span>
+    </div>
+  </div>
+
+  <div id="log"></div>
+</div>
+
+<script>
+(() => {
+  const HEAD = [0x7D, 0x53, 0x59, 0x31]; // Non-commercial ID + "SY1"
+  const SLOTS = 256;
+  const PACK_SLOTS = 16;
+  const PAYLOAD_LEN = 226;
+  const NPARAMS = 99;
+
+  const midiInSelect = document.getElementById("midiIn");
+  const midiOutSelect = document.getElementById("midiOut");
+  const packsOnlyCheck = document.getElementById("packsOnly");
+  const zipNameInput = document.getElementById("zipName");
+  const btnRefresh = document.getElementById("btnRefresh");
+  const btnBackup = document.getElementById("btnBackup");
+  const btnCancel = document.getElementById("btnCancel");
+  const progressFill = document.getElementById("progressFill");
+  const statusText = document.getElementById("statusText");
+  const counterText = document.getElementById("counterText");
+  const logEl = document.getElementById("log");
+
+  let midiAccess = null;
+  let cancelRequested = false;
+
+  function log(msg, cls = "") {
+    const line = document.createElement("div");
+    if (cls) line.className = cls;
+    line.textContent = msg;
+    logEl.appendChild(line);
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  function clearLog() {
+    logEl.innerHTML = "";
+  }
+
+  function populatePorts() {
+    if (!midiAccess) return;
+    const prevIn = midiInSelect.value;
+    const prevOut = midiOutSelect.value;
+
+    midiInSelect.innerHTML = "";
+    midiOutSelect.innerHTML = "";
+
+    const inputs = Array.from(midiAccess.inputs.values());
+    const outputs = Array.from(midiAccess.outputs.values());
+
+    for (const p of inputs) {
+      const opt = document.createElement("option");
+      opt.value = p.id;
+      opt.textContent = p.name || p.id;
+      midiInSelect.appendChild(opt);
+    }
+    for (const p of outputs) {
+      const opt = document.createElement("option");
+      opt.value = p.id;
+      opt.textContent = p.name || p.id;
+      midiOutSelect.appendChild(opt);
+    }
+
+    const pickDefault = (list, select, prev) => {
+      if (prev && list.some(p => p.id === prev)) {
+        select.value = prev;
+        return;
+      }
+      const sy1 = list.find(p => (p.name || "").includes("SY1"));
+      const fm1 = list.find(p => (p.name || "").includes("FM-1"));
+      if (sy1) select.value = sy1.id;
+      else if (fm1) select.value = fm1.id;
+    };
+
+    pickDefault(inputs, midiInSelect, prevIn);
+    pickDefault(outputs, midiOutSelect, prevOut);
+  }
+
+  async function initMIDI() {
+    if (!navigator.requestMIDIAccess) {
+      log("Error: WebMIDI is not supported by this browser. Please use Google Chrome.", "log-err");
+      btnBackup.disabled = true;
+      return;
+    }
+    try {
+      midiAccess = await navigator.requestMIDIAccess({ sysex: true });
+      midiAccess.onstatechange = populatePorts;
+      populatePorts();
+      log("WebMIDI (SysEx) initialized.", "log-info");
+    } catch (err) {
+      log("SysEx access denied or unavailable: " + err.message, "log-err");
+      btnBackup.disabled = true;
+    }
+  }
+
+  function sleep(ms) {
+    return new Promise(r => setTimeout(r, ms));
+  }
+
+  async function ask(input, output, data, answerCmd, timeoutMs, matchPrefix = null) {
+    const frame = new Uint8Array([0xF0, ...data, 0xF7]);
+
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const reply = await new Promise((resolve) => {
+        let timer = null;
+        const onMessage = (ev) => {
+          const msg = ev.data;
+          if (!msg || msg.length < 7 || msg[0] !== 0xF0 || msg[msg.length - 1] !== 0xF7) return;
+          if (msg[1] !== HEAD[0] || msg[2] !== HEAD[1] || msg[3] !== HEAD[2] || msg[4] !== HEAD[3]) return;
+          if (msg[5] !== answerCmd) return;
+
+          const payload = msg.slice(6, msg.length - 1);
+          if (matchPrefix) {
+            if (payload.length < matchPrefix.length) return;
+            for (let i = 0; i < matchPrefix.length; i++) {
+              if (payload[i] !== matchPrefix[i]) return;
+            }
+          }
+          clearTimeout(timer);
+          input.removeEventListener("midimessage", onMessage);
+          resolve(payload);
+        };
+
+        input.addEventListener("midimessage", onMessage);
+        timer = setTimeout(() => {
+          input.removeEventListener("midimessage", onMessage);
+          resolve(null);
+        }, timeoutMs);
+
+        output.send(frame);
+      });
+
+      if (reply !== null) return reply;
+      await sleep(10);
+    }
+    return null;
+  }
+
+  function unpack7Bit(packed, expectedLen) {
+    const out = new Uint8Array(expectedLen);
+    let outIdx = 0;
+    let i = 0;
+    while (i < packed.length && outIdx < expectedLen) {
+      const top = packed[i++];
+      for (let bit = 0; bit < 7; bit++) {
+        if (i >= packed.length || outIdx >= expectedLen) break;
+        out[outIdx++] = (packed[i++] & 0x7F) | (((top >> bit) & 1) << 7);
+      }
+    }
+    return out.slice(0, outIdx);
+  }
+
+  async function readSlotRecord(input, output, slot) {
+    const lo7 = slot & 0x7F;
+    const hi7 = (slot >> 7) & 0x7F;
+
+    // Part 0: bytes 0..118 (119 bytes)
+    const r0 = await ask(input, output, [...HEAD, 0x07, lo7, hi7, 0], 0x47, 2000, [lo7, hi7, 0]);
+    if (!r0 || r0.length < 4) {
+      throw new Error(`Timeout or invalid response reading slot ${slot + 1} (part 0).`);
+    }
+    if (r0[3] !== 1) return null; // empty slot
+
+    const part0 = unpack7Bit(r0.slice(4), 119);
+    if (part0.length !== 119) {
+      throw new Error(`Incomplete part 0 for slot ${slot + 1} (${part0.length} bytes).`);
+    }
+
+    // Part 1: bytes 119..225 (107 bytes)
+    const r1 = await ask(input, output, [...HEAD, 0x07, lo7, hi7, 1], 0x47, 2000, [lo7, hi7, 1]);
+    if (!r1 || r1.length < 4 || r1[3] !== 1) {
+      throw new Error(`Timeout or invalid response reading slot ${slot + 1} (part 1).`);
+    }
+
+    const part1 = unpack7Bit(r1.slice(4), 107);
+    if (part1.length !== 107) {
+      throw new Error(`Incomplete part 1 for slot ${slot + 1} (${part1.length} bytes).`);
+    }
+
+    const record = new Uint8Array(PAYLOAD_LEN);
+    record.set(part0, 0);
+    record.set(part1, 119);
+
+    if (record[0] !== 0xA5) return null;
+    return record;
+  }
+
+  function recordToSy1(record) {
+    // ASCII / Latin-1 name at bytes [4..27]
+    let nameEnd = 4;
+    while (nameEnd < 28 && record[nameEnd] !== 0) nameEnd++;
+    let name = "";
+    for (let i = 4; i < nameEnd; i++) {
+      name += String.fromCharCode(record[i]);
+    }
+    name = name.trim() || "Untitled";
+
+    // 99 int16 little-endian values at bytes [28..225]
+    const view = new DataView(record.buffer, record.byteOffset, record.byteLength);
+    const lines = [name, "ver=113"];
+    for (let idx = 0; idx < NPARAMS; idx++) {
+      const val = view.getInt16(28 + idx * 2, true);
+      lines.push(`${idx},${val}`);
+    }
+
+    const text = lines.join("
+") + "
+";
+    const bytes = new Uint8Array(text.length);
+    for (let i = 0; i < text.length; i++) {
+      bytes[i] = text.charCodeAt(i) & 0xFF;
+    }
+    return { name, bytes };
+  }
+
+  // Standalone ZIP builder (no external dependency, STORE mode)
+  const CRC_TABLE = (() => {
+    const t = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) {
+        c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+      }
+      t[n] = c >>> 0;
+    }
+    return t;
+  })();
+
+  function crc32(bytes) {
+    let crc = 0xFFFFFFFF;
+    for (let i = 0; i < bytes.length; i++) {
+      crc = CRC_TABLE[(crc ^ bytes[i]) & 0xFF] ^ (crc >>> 8);
+    }
+    return (crc ^ 0xFFFFFFFF) >>> 0;
+  }
+
+  function buildZip(files) {
+    const encoder = new TextEncoder();
+    const now = new Date();
+    const dosTime = ((now.getHours() & 0x1F) << 11) | ((now.getMinutes() & 0x3F) << 5) | ((now.getSeconds() >> 1) & 0x1F);
+    const dosDate = (((Math.max(1980, now.getFullYear()) - 1980) & 0x7F) << 9) | (((now.getMonth() + 1) & 0x0F) << 5) | (now.getDate() & 0x1F);
+
+    const localChunks = [];
+    const centralChunks = [];
+    let offset = 0;
+
+    for (const f of files) {
+      const nameBytes = encoder.encode(f.name);
+      const data = f.data;
+      const crc = crc32(data);
+
+      // Local File Header (30 bytes + filename)
+      const lfh = new Uint8Array(30 + nameBytes.length);
+      const lv = new DataView(lfh.buffer);
+      lv.setUint32(0, 0x04034b50, true);
+      lv.setUint16(4, 20, true);
+      lv.setUint16(6, 0x0800, true);
+      lv.setUint16(8, 0, true);
+      lv.setUint16(10, dosTime, true);
+      lv.setUint16(12, dosDate, true);
+      lv.setUint32(14, crc, true);
+      lv.setUint32(18, data.length, true);
+      lv.setUint32(22, data.length, true);
+      lv.setUint16(26, nameBytes.length, true);
+      lv.setUint16(28, 0, true);
+      lfh.set(nameBytes, 30);
+
+      localChunks.push(lfh, data);
+
+      // Central Directory Header (46 bytes + filename)
+      const cdh = new Uint8Array(46 + nameBytes.length);
+      const cv = new DataView(cdh.buffer);
+      cv.setUint32(0, 0x02014b50, true);
+      cv.setUint16(4, 20, true);
+      cv.setUint16(6, 20, true);
+      cv.setUint16(8, 0x0800, true);
+      cv.setUint16(10, 0, true);
+      cv.setUint16(12, dosTime, true);
+      cv.setUint16(14, dosDate, true);
+      cv.setUint32(16, crc, true);
+      cv.setUint32(20, data.length, true);
+      cv.setUint32(24, data.length, true);
+      cv.setUint16(28, nameBytes.length, true);
+      cv.setUint16(30, 0, true);
+      cv.setUint16(32, 0, true);
+      cv.setUint16(34, 0, true);
+      cv.setUint16(36, 0, true);
+      cv.setUint32(38, 0, true);
+      cv.setUint32(42, offset, true);
+      cdh.set(nameBytes, 46);
+
+      centralChunks.push(cdh);
+      offset += lfh.length + data.length;
+    }
+
+    const centralDirSize = centralChunks.reduce((acc, c) => acc + c.length, 0);
+
+    // End of Central Directory Record (22 bytes)
+    const eocd = new Uint8Array(22);
+    const ev = new DataView(eocd.buffer);
+    ev.setUint32(0, 0x06054b50, true);
+    ev.setUint16(4, 0, true);
+    ev.setUint16(6, 0, true);
+    ev.setUint16(8, files.length, true);
+    ev.setUint16(10, files.length, true);
+    ev.setUint32(12, centralDirSize, true);
+    ev.setUint32(16, offset, true);
+    ev.setUint16(20, 0, true);
+
+    return new Blob([...localChunks, ...centralChunks, eocd], { type: "application/zip" });
+  }
+
+  function triggerDownload(blob, filename) {
+    const cleanName = filename.trim().endsWith(".zip") ? filename.trim() : (filename.trim() || "sy1_backup") + ".zip";
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = cleanName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
+
+  async function runBackup() {
+    if (!midiAccess) return;
+    const input = midiAccess.inputs.get(midiInSelect.value);
+    const output = midiAccess.outputs.get(midiOutSelect.value);
+
+    if (!input || !output) {
+      log("Please select both a MIDI input and output port.", "log-err");
+      return;
+    }
+
+    clearLog();
+    cancelRequested = false;
+    btnBackup.disabled = true;
+    btnRefresh.disabled = true;
+    packsOnlyCheck.disabled = true;
+    btnCancel.style.display = "inline-block";
+    progressFill.style.width = "0%";
+
+    try {
+      await input.open();
+      await output.open();
+
+      statusText.textContent = "Checking SY1 firmware...";
+      const info = await ask(input, output, [...HEAD, 0x03], 0x43, 3000);
+      if (!info) {
+        throw new Error(`${output.name} does not answer as SY1.`);
+      }
+      if (info.length < 5 || (info[4] & 0x01) === 0) {
+        throw new Error("Firmware on FM-1 does not support SysEx command 0x07 (requires 0.3.2+).");
+      }
+
+      const packsMode = packsOnlyCheck.checked;
+      const startSlot = packsMode ? (SLOTS - PACK_SLOTS) : 0;
+      const totalToScan = SLOTS - startSlot;
+      const files = [];
+
+      log(`Reading slots ${startSlot + 1} to ${SLOTS} on ${output.name}...`, "log-info");
+
+      for (let i = 0; i < totalToScan; i++) {
+        if (cancelRequested) {
+          log("Backup canceled by user.", "log-err");
+          statusText.textContent = "Canceled";
+          return;
+        }
+
+        const slot = startSlot + i;
+        statusText.textContent = `Reading slot ${slot + 1} / ${SLOTS}...`;
+        counterText.textContent = `${i + 1} / ${totalToScan}`;
+        progressFill.style.width = `${Math.round(((i + 1) / totalToScan) * 100)}%`;
+
+        const record = await readSlotRecord(input, output, slot);
+        if (!record) continue;
+
+        const { name, bytes } = recordToSy1(record);
+        const fileNum = String(files.length + 1).padStart(3, "0");
+        const fileName = `${fileNum}.sy1`;
+
+        files.push({ name: fileName, data: bytes });
+        log(`${fileName}  (slot ${String(slot + 1).padStart(3, "0")})  ${name}`);
+      }
+
+      if (files.length === 0) {
+        log("No non-empty patches found in the selected range.", "log-err");
+        statusText.textContent = "Done (0 patches)";
+        return;
+      }
+
+      statusText.textContent = "Building ZIP archive...";
+      const zipBlob = buildZip(files);
+      triggerDownload(zipBlob, zipNameInput.value);
+
+      const scope = packsMode ? `last ${PACK_SLOTS} slots` : `${SLOTS} slots`;
+      log(`Success: ${files.length} patch(es) backed up from ${scope}.`, "log-ok");
+      statusText.textContent = `Done (${files.length} patches)`;
+    } catch (err) {
+      log("Error: " + err.message, "log-err");
+      statusText.textContent = "Error";
+    } finally {
+      btnBackup.disabled = false;
+      btnRefresh.disabled = false;
+      packsOnlyCheck.disabled = false;
+      btnCancel.style.display = "none";
+    }
+  }
+
+  btnRefresh.addEventListener("click", populatePorts);
+  btnBackup.addEventListener("click", runBackup);
+  btnCancel.addEventListener("click", () => { cancelRequested = true; });
+
+  initMIDI();
+})();
+</script>
+</body>
+</html>
