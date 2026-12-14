@@ -419,30 +419,54 @@ static void ux_arp(void)
 static void ux_seq(void)
 {
     char text[40], n[12];
-    const uint32_t track = seq_track(), total = sq_p_count, here = sq_p_tcount[track & 3u];
     const int32_t len = sq_p_len ? (int32_t)sq_p_len : 1, bars = (int32_t)seq_ui_bars[seq_ui_sel];
-    const char *state = ui.seq_notice ? SEQ_NOTICE[ui.seq_notice < 7u ? ui.seq_notice : 0u] :
-        sq_p_rec ? "RECORDING" : sq_p_run ? "PLAY" : !total ? "EMPTY SEQ" : !here ? "EMPTY TRACK" : "STOPPED";
+    //const char *state = ui.seq_notice ? SEQ_NOTICE[ui.seq_notice < 7u ? ui.seq_notice : 0u] :
+    //    sq_p_rec ? "RECORDING" : sq_p_run ? "PLAY" : !total ? "EMPTY SEQ" : !here ? "EMPTY TRACK" : "STOPPED";
     int32_t i;
-    text[0] = 0; text_cat(text, "SEQ "); int_text((int32_t)seq_ui_sel + 1, n); text_cat(text, n);
-    text_cat(text, " / TRACK "); int_text((int32_t)track + 1, n); text_cat(text, n);
-    ux_center(8, 2, 224, &FONT_XS, text, UX_MUTED);
-    ux_center(8, 20, 224, &FONT_M, state, ui.seq_notice || sq_p_rec ? UX_AMBER : UX_TEXT);
-    cv_rect(16, 52, 208, 6, UX_RULE);
+    // text[0] = 0; text_cat(text, "SEQ "); int_text((int32_t)seq_ui_sel + 1, n); text_cat(text, n);
+    //text_cat(text, " / TRACK "); int_text((int32_t)track + 1, n); text_cat(text, n);
+    // ux_center(8, 2, 224, &FONT_XS, text, UX_MUTED);
+    //ux_center(8, 20, 224, &FONT_M, state, ui.seq_notice || sq_p_rec ? UX_AMBER : UX_TEXT);
+    cv_rect(0, 0, 240, 58, UX_RULE);
     if (bars <= 32)
-        for (i = 1; i < bars; i++) cv_rect(16 + i * 208 / bars, 49, 1, 12, UX_MUTED);
+        for (i = 1; i < bars; i++) cv_rect( i * 240 / bars, 0, 1, 58, UX_MUTED);
     if (sq_p_run) {
-        const int32_t x = 16 + (int32_t)sq_p_pos * 207 / len;
-        cv_rect(16, 52, x - 16, 6, sq_p_rec ? UX_AMBER : UX_TEXT);
-        cv_rect(x, 48, 2, 14, UX_AMBER);
+        const int32_t x =  (int32_t)sq_p_pos * 239 / len;
+        cv_rect(0, 0, x , 58, sq_p_rec ? UX_AMBER : UX_TEXT);
+        cv_rect(x, 0, 2, 58, UX_AMBER);
+    }
+
+    for (i = 0; i < seq_cur.count; i++) { // display notes 
+        uint32_t x = seq_cur.note[i].time * 239/len;
+        uint32_t xlen = (seq_cur.note[i].time + seq_cur.note[i].duration ) * 239/len - x;
+        uint32_t y = seq_cur.note[i].track * 14;
+        cv_rect(x, y, xlen, 12, UX_MUTED);
+    }
+
+    {
+        const uint32_t count = QUAD_ON ? NPARTS : (BI_ON ? 2u : 1u);
+        int32_t i;
+        char label[48];
+        for (i = 0; i < (int32_t)count; i++) {
+            const uint32_t p = (uint32_t)i;
+            const int active = ((int32_t)p == (int32_t)cur_part);
+            const uint16_t col = active ? UX_AMBER : UX_TEXT;
+            const char *pname = active ? cur.name : (QUAD_ON ? quad_panel[p].cur.name : other.cur.name);
+            const int32_t y = 76 + (i < 2u ? i : i-2u) * 20;
+            char left[48], num[8];
+            label[0] = 0;
+            if (MULTI_ON) {
+                int_text((int32_t)i + 1, num);
+                text_cat(label, num);
+                text_cat(label, ".");
+            }
+            text_cat(label, pname);
+            ux_fit(left, sizeof left, label, &FONT_S, 110);
+            ux_display_text(i < 2u ? 8 : 120, y, &FONT_S, left, col);
+        }
     }
     text[0] = 0; text_cat(text, "FREE "); int_text((int32_t)seq_free(), n); text_cat(text, n);
-    text_cat(text, "/"); int_text((int32_t)SEQSIZE, n); text_cat(text, n);
-    {
-        char right[16];
-        int_text(bars, right); text_cat(right, "B "); text_cat(right, seq_ui_sig[seq_ui_sel] ? "3/4" : "4/4");
-        ux_caption(text, right);
-    }
+    ux_display_text(190, 60, &FONT_XS, text, UX_MUTED);
 }
 
 static void ux_voice(uint32_t row)     /* PLAY's voice rows: voice mode, unison and spread */
@@ -511,7 +535,7 @@ static void ux_global(void)
 
 static void ux_graph(void)
 {
-    cv_begin(240,80 + 24 /*JSM*/,UX_BG);
+    cv_begin(240,80 + 24 + 16 -2 /*JSM*/,UX_BG);
     if(ui.page==0 && ui.row==0) ux_filter();
     else if(ui.page==0 && ui.row==1) {
         char tempo[16];int_text((int32_t)(ext_tempo?ext_tempo:set.tempo),tempo);
@@ -529,7 +553,7 @@ static void ux_graph(void)
     else if(ui.page==0 && ui.row==5) ux_big("PATCH SETTINGS", "VARIATION / CATEGORY", "SAVE TO KEEP PATCH EDITS");
     else if(ui.page==0) ux_voice(ui.row-HOME_VOICE_ROW);
     else ux_global();
-    cv_blit(0,56);
+    cv_blit(0,41);
 }
 
 static int ux_motion(void)
@@ -594,7 +618,7 @@ static void ux_header(void)
     cv_begin(240, 38, UX_BG);
 
     index_text(cur_index, text);
-    ux_display_text(6, 20, &FONT_S, text, UX_MUTED);
+    ux_display_text(6, 22, &FONT_S, text, UX_MUTED);
     ux_display_text(160, 0, &FONT_M, CATEGORY[set.category], UX_MUTED);
 
     label[0] = 0;
