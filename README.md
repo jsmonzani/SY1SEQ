@@ -7,6 +7,7 @@ An extension of SY1. Non official. Use at your own risk.
 - Larger labels
 - Fewer patches in bank: 256 instead of 1024 
 - vu-meter / CPU meter
+- hold SAVE and save or load a pack of all 4 patches (4 slots of 4 patches taken at the end of the library)
 
 ---
 

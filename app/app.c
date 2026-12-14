@@ -1083,17 +1083,12 @@ static int32_t cell_value(uint32_t id)
 #include "ui/values.h"
 
 /* --------------------------------------------------------------------- UI --- */
-void app_say(const char *a, const char *b)
+
+void app_say_priority(const char *a, const char *b, uint8_t priority)
 {
     uint32_t i;
     char t[48];
-    const uint8_t priority = a && (ux_equal(a, "CPU FULL") || ux_equal(a, "SAVE")) ? 2 :
-        a && (a[0] == 'L' || a[0] == 'R' || (a[0] >= '1' && a[0] <= '4')) && a[1] == ' ' ? 1 :   /* a Circuit knob: its part and label */
-        a && (ux_equal(a, "SAVED") || ux_equal(a, "RECEIVED") || ux_equal(a, "REVERT") ||
-              ux_equal(a, "ALL NOTES") || ux_equal(a, "BANK") || ux_equal(a, "PART L") || ux_equal(a, "PART R") ||
-              (QUAD_ON && ux_equal(a, QUAD_NAME[cur_part])) || ux_equal(a, "QUAD") ||
-              ux_equal(a, "BITIMBRAL") || ux_equal(a, "STANDARD") || ux_equal(a, "ROUTING")) ? 1 : 0;
-    /* Speak every event, but don't let a routine parameter update erase a warning. */
+
     if (ann_on()) {
         t[0] = 0;
         if (a) text_cat(t, a);
@@ -1110,6 +1105,18 @@ void app_say(const char *a, const char *b)
     ui.msg[1][i] = 0;
     ui.msg_until = plat_ms() + 1300u;
     ui.redraw |= UX_BAR;
+}
+
+void app_say(const char *a, const char *b)
+{
+    const uint8_t priority = a && (ux_equal(a, "CPU FULL") || ux_equal(a, "SAVE")) ? 2 :
+        a && (a[0] == 'L' || a[0] == 'R' || (a[0] >= '1' && a[0] <= '4')) && a[1] == ' ' ? 1 :
+        a && (ux_equal(a, "SAVED") || ux_equal(a, "RECEIVED") || ux_equal(a, "REVERT") ||
+              ux_equal(a, "ALL NOTES") || ux_equal(a, "BANK") || ux_equal(a, "PART L") || ux_equal(a, "PART R") ||
+              (QUAD_ON && ux_equal(a, QUAD_NAME[cur_part])) || ux_equal(a, "QUAD") ||
+              ux_equal(a, "BITIMBRAL") || ux_equal(a, "STANDARD") || ux_equal(a, "ROUTING")) ? 1 : 0;
+
+    app_say_priority(a, b, priority);
 }
 
 static void say_patch(void)
@@ -1190,7 +1197,7 @@ static void focus_set(uint32_t part)     /* the panel and the keys follow this p
         part_swap();
         set.bi = (uint8_t)((set.bi & ~8u) | (cur_part ? 8u : 0u));
         set_dirty = 1;
-        app_say(cur_part ? "PART R" : "PART L", cur.name);
+        //app_say(cur_part ? "PART R" : "PART L", cur.name);
     }
     if (page == PAGE_GLOBAL) {
         ui.page = page; ui.row = row; ui.redraw = UX_ALL;
@@ -1384,6 +1391,185 @@ static void cell_edit(uint32_t id, int32_t d)
     ui.redraw = UX_ALL;
 }
 
+#define PACK_COUNT 4u
+#define PACK_SLOTS 4u
+
+static uint32_t pack_base_slot(uint32_t pack_num) /* pack_num: 1 .. 4 */
+{
+    return BANK_SLOTS - (PACK_COUNT + 1u - pack_num) * PACK_SLOTS;
+}
+
+static int pack_has_saved(uint32_t pack_num)
+{
+    return bank_used(pack_base_slot(pack_num)) != 0;
+}
+
+static uint32_t pack_part_count(void)
+{
+    if (QUAD_ON) return NPARTS;
+    if (BI_ON) return 2u;
+    return 1u;
+}
+
+static const s1_patch *pack_part_patch(uint32_t p, uint8_t *out_cat)
+{
+    if (p == cur_part) {
+        if (out_cat) *out_cat = cur_category;
+        return &cur;
+    }
+    if (QUAD_ON) {
+        if (out_cat) *out_cat = set.quad[p].category;
+        return &quad_panel[p].cur;
+    }
+    if (out_cat) *out_cat = other.category;
+    return &other.cur;
+}
+
+static void pack_apply_to_part(uint32_t p, const s1_patch *pk)
+{
+    uint32_t i;
+    if (p == cur_part) {
+        cur = *pk;
+        patch_reference();
+        ux_live_reset();
+        to_engine();
+        ui.redraw = UX_ALL;
+        return;
+    }
+    if (QUAD_ON) {
+        quad_panel[p].cur = *pk;
+        quad_panel[p].dirty = 0;
+        for (i = 0; i < S1_NPARAMS; i++) quad_panel[p].saved_values[i] = pk->values[i];
+        for (i = 0; i < S1_NAME_LEN; i++) quad_panel[p].saved_name[i] = pk->name[i];
+        quad_panel[p].saved_category = quad_panel[p].category;
+    } else {
+        other.cur = *pk;
+        other.dirty = 0;
+        for (i = 0; i < S1_NPARAMS; i++) other.saved_values[i] = pk->values[i];
+        for (i = 0; i < S1_NAME_LEN; i++) other.saved_name[i] = pk->name[i];
+        other.saved_category = other.category;
+    }
+    patch_ready[p] = 0;
+    for (i = 0; i < S1_NPARAMS; i++) patch_next[p][i] = pk->values[i];
+    patch_ready[p] = 1;
+    ui.redraw = UX_ALL;
+}
+
+static void save_pack(uint32_t pack_num)
+{
+    const uint32_t base = pack_base_slot(pack_num);
+    const uint32_t count = pack_part_count();
+    char msg[16] = "PACK 1 SAVED";
+    uint8_t rec[BANK_REC];
+
+    ev_push(EV_PANIC, 0, 0);
+    for (uint32_t p = 0; p < PACK_SLOTS; p++) {
+        if (p < count) {
+            uint8_t cat = CAT_ALL;
+            const s1_patch *src = pack_part_patch(p, &cat);
+            bank_pack(src, rec);
+            rec[2] = cat;
+            rec[3] = CAT_MARK;
+            if (bank_write(base + p, rec)) {
+                app_say_priority("SAVE", "FAILED",1);
+                return;
+            }
+        } else {
+            (void)bank_write(base + p, 0);
+        }
+    }
+    msg[5] = (char)('0' + pack_num);
+    app_say_priority(msg, 0, 1);
+}
+
+static void load_pack(uint32_t pack_num)
+{
+    const uint32_t base = pack_base_slot(pack_num);
+    const uint32_t count = pack_part_count();
+    char msg[17] = "PACK 1 LOADED";
+
+    if (!bank_used(base)) {
+        app_say_priority("NOTHING TO LOAD", 0,1);
+        return;
+    }
+    for (uint32_t p = 0; p < count; p++) {
+        s1_patch pk;
+        if (!bank_used(base + p)) break;
+        bank_load(base + p, &pk);
+        pack_apply_to_part(p, &pk);
+    }
+    msg[5] = (char)('0' + pack_num);
+    app_say_priority(msg, 0, 1);
+}
+
+/* Clavier démarrant sur F grave (index 0) :
+ * Blanches : F(0), G(2), A(4), B(6), C(7), D(9), E(11)
+ * Noires   : F#(1), G#(3), A#(5), C#(8), D#(10) */
+static int is_white_key(uint32_t k)
+{
+    switch (k % 12u) {
+    case 0u:  /* F */
+    case 2u:  /* G */
+    case 4u:  /* A */
+    case 6u:  /* B */
+    case 7u:  /* C */
+    case 9u:  /* D */
+    case 11u: /* E */
+        return 1;
+    default:  /* F#(1), G#(3), A#(5), C#(8), D#(10) */
+        return 0;
+    }
+}
+
+/* Index de la (n + 1)-ième touche blanche (n = 0..3 -> 0, 2, 4, 6) */
+static uint32_t white_key_index(uint32_t n)
+{
+    uint32_t found = 0;
+    for (uint32_t k = 0; k < NKEYS; k++) {
+        if (is_white_key(k)) {
+            if (found == n) return k;
+            found++;
+        }
+    }
+    return NKEYS;
+}
+
+/* Index de la (n + 1)-ième touche noire (n = 0..3 -> 1, 3, 5, 8) */
+static uint32_t black_key_index(uint32_t n)
+{
+    uint32_t found = 0;
+    for (uint32_t k = 0; k < NKEYS; k++) {
+        if (!is_white_key(k)) {
+            if (found == n) return k;
+            found++;
+        }
+    }
+    return NKEYS;
+}
+
+static uint32_t last_white_key(void)
+{
+    for (uint32_t k = NKEYS; k > 0u; k--) {
+        if (is_white_key(k - 1u)) return k - 1u;
+    }
+    return NKEYS;
+}
+
+static uint32_t save_mode_key_leds(void)
+{
+    uint32_t mask = 0;
+    const uint32_t last_w = last_white_key();
+
+    for (uint32_t i = 0; i < PACK_COUNT; i++) {
+        const uint32_t wk = white_key_index(i);
+        const uint32_t bk = black_key_index(i);
+        if (wk < NKEYS) mask |= 1u << wk;
+        if (bk < NKEYS && pack_has_saved(i + 1u)) mask |= 1u << bk;
+    }
+    if (last_w < NKEYS) mask |= 1u << last_w;
+    return mask;
+}
+
 static void save_patch(void)
 {
     uint8_t rec[BANK_REC];
@@ -1501,8 +1687,33 @@ static void input(void)
         if (!oct && was && was != both && !ui.oct_used && MULTI_ON)
             focus_set(QUAD_ON ? (cur_part + (was & (1u << B_OCTUP) ? 1u : 3u)) % NPARTS : was & (1u << B_OCTUP) ? 1u : 0u);
     }
+
     for (k = 0; k < NKEYS; k++) {            /* key 0 is F3 (MIDI 53) */
         const uint32_t bit = 1u << k;
+        if (btn & (1u << B_SAVE)) {
+            if ((keys & bit) && !(ui.keys & bit)) {
+                const uint32_t last_w = last_white_key();
+                if (k == last_w) {
+                    save_patch();
+                    app_say_priority("PRESET SAVED", 0, 1);
+                } else if (is_white_key(k)) {
+                    for (uint32_t i = 0; i < PACK_COUNT; i++) {
+                        if (k == white_key_index(i)) {
+                            save_pack(i + 1u);
+                            break;
+                        }
+                    }
+                } else {
+                    for (uint32_t i = 0; i < PACK_COUNT; i++) {
+                        if (k == black_key_index(i)) {
+                            load_pack(i + 1u);
+                            break;
+                        }
+                    }
+                }
+            }
+            continue;
+        }
         if ((keys & bit) && !(ui.keys & bit)) {
             const uint32_t note = (uint32_t)clamp(53 + (int32_t)k + 12 * set.octave, 0, 127), v = 80 + (touch_vel(k) >> 2 ); /*JSM less velocity v = touch_vel(k);*/
             const uint32_t parts = !QUAD_ON && BI_ON && BI_LAYER ? 3u : 1u << cur_part;
@@ -1534,8 +1745,10 @@ static void input(void)
             if (ann_on())
                 say_page();
             ui.redraw = UX_ALL;
-        } else if (k == B_SAVE)
-            save_patch();
+        } else if (k == B_SAVE) {
+            app_say_priority("WH: SAVE, BK: LOAD", 0,1);
+            ui.redraw = UX_ALL;
+        }
         else if (k == B_PLAY)                /* the sequencer: start / stop */
             seq_cmd(SQC_PLAY, 0);
         else
@@ -1593,7 +1806,11 @@ static void input(void)
     if (BI_ON && !QUAD_ON) lit |= 1u << (cur_part ? B_OCTUP : B_OCTDN);
     plat_play_red(!QUAD_ON && BI_ON && cur_part);
     plat_glow(1);
-    plat_leds(lit, keys);
+    const uint32_t key_leds = (btn & (1u << B_SAVE)) ? save_mode_key_leds() : 0u;
+    if ((ui.btn & (1u << B_SAVE)) && !(btn & (1u << B_SAVE)))
+        ui.redraw = UX_ALL;
+    plat_leds(lit, key_leds);    
+    //plat_leds(lit, keys);
 }
 
 void app_input_only(void) { input(); }

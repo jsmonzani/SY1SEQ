@@ -119,7 +119,7 @@ static void quad_focus(uint32_t part)
     w_focus = cur_part;
     set.quad_focus = cur_part; set_dirty = 1;
     ui.redraw = UX_ALL;
-    app_say(QUAD_NAME[part], cur.name);
+    //app_say(QUAD_NAME[part], cur.name);
 }
 
 static void quad_select(uint32_t part, uint32_t index)
