@@ -1,0 +1,69 @@
+--- a/app.c
++++ b/app.c
+@@ -624,7 +624,8 @@
+     uint32_t rec_ms, seq_until;
+     uint8_t msg_priority;
+     uint32_t ref_serial;
+-    uint8_t seq_key_hint;
++    uint8_t seq_key_hint, seq_used;      /* SEQ held: a key was used with it (so releasing it changes nothing) */
++    uint32_t seq_ms;                     /* when SEQ was pressed */
+ } ui;
+ 
+ enum { UX_HEAD = 1, UX_BAR = 2, UX_GRAPH = 4, UX_CELLS = 8, UX_FOOT = 16, UX_ALL = 31 };
+@@ -1620,6 +1621,7 @@
+ }
+ 
+ static uint32_t seq_track(void) { return MULTI_ON ? cur_part : 0u; }   /* the track the panel is on */
++#define SEQ_LONG_MS 500u                 /* SEQ held this long: no page change, the SEQ + key functions instead */
+ 
+ static void input(void)
+ {
+@@ -1698,11 +1700,16 @@
+             focus_set(QUAD_ON ? (cur_part + (was & (1u << B_OCTUP) ? 1u : 3u)) % NPARTS : was & (1u << B_OCTUP) ? 1u : 0u);
+     }
+ 
++    if ((btn & (1u << B_SEQ)) && !(ui.btn & (1u << B_SEQ))) {
++        ui.seq_ms = plat_ms();
++        ui.seq_used = 0;
++    }
++    /* SEQ as a modifier: at once on the SEQ page, after a long press elsewhere */
++    const uint32_t seq_mod = ((btn & (1u << B_SEQ)) != 0u) && (ui.page == PAGE_SEQ || plat_ms() - ui.seq_ms >= SEQ_LONG_MS);
+     {
+-        const uint32_t seq_held_on_page = (ui.page == PAGE_SEQ) && ((btn & (1u << B_SEQ)) != 0u);
+         const uint32_t w2 = white_key_index(2u); /* A */
+ 
+-        if (seq_held_on_page) {
++        if (seq_mod) {
+             if (!ui.seq_key_hint) {
+                 ui.seq_key_hint = 1u;
+                 app_say_priority("F:Q1/8 G:Q1/16 A:DEL", 0, 1);
+@@ -1713,7 +1720,8 @@
+             ui.redraw = UX_ALL;
+         }
+ 
+-        if (!(btn & (1u << B_SEQ)) && (ui.btn & (1u << B_SEQ))) {
++        /* only a short tap with no key changes page (or row); a long press or a SEQ + key action does not */
++        if (!(btn & (1u << B_SEQ)) && (ui.btn & (1u << B_SEQ)) && !ui.seq_used && plat_ms() - ui.seq_ms < SEQ_LONG_MS) {
+             if (ui.page == PAGE_SEQ)
+                 ui.row = (ui.row + 1u) % PAGES[PAGE_SEQ].nrows;
+             else {
+@@ -1725,7 +1733,7 @@
+             ui.redraw = UX_ALL;
+         }
+ 
+-        if (seq_held_on_page && w2 < NKEYS) {
++        if (seq_mod && w2 < NKEYS) {
+             const uint8_t erase_active = (uint8_t)(((keys & (1u << w2)) != 0u) && sq_p_run && sq_p_rec);
+             const uint8_t prev_active = (uint8_t)(((ui.keys & (1u << w2)) != 0u) && sq_p_run && sq_p_rec);
+             if (erase_active != prev_active) {
+@@ -1735,8 +1743,9 @@
+     }    
+     for (k = 0; k < NKEYS; k++) {            /* key 0 is F3 (MIDI 53) */
+         const uint32_t bit = 1u << k;
+-        if ((ui.page == PAGE_SEQ) && (btn & (1u << B_SEQ))) {
++        if (seq_mod) {
+             if ((keys & bit) && !(ui.keys & bit)) {
++                ui.seq_used = 1;
+ if (k == white_key_index(0u)) {
+                     seq_cmd(SQC_QUANT_8, (int32_t)seq_track());
+                     ui.redraw = UX_ALL;

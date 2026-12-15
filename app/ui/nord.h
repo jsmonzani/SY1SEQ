@@ -32,7 +32,7 @@ static void ux_center(int32_t x, int32_t y, int32_t width, const felucca_font_t 
 
 static int32_t ux_lo(uint32_t id)
 {
-    if (id == X_SEQ || id == X_SEQSIG) return 0;
+    if (id == X_SEQ || id == X_SEQSIG || id == X_SEQLS || id == X_SEQLE || id == X_SEQST) return 0;
     if (id == X_SEQLEN) return 1;
     if (id == X_OCTAVE) return -3;
     if (id == X_RANDOM || id == X_LAYER) return 0;
@@ -43,6 +43,8 @@ static int32_t ux_hi(uint32_t id)
     if (id == X_SEQ) return (int32_t)NSEQ - 1;
     if (id == X_SEQLEN) return (int32_t)SEQ_MAX_BARS;
     if (id == X_SEQSIG) return 1;
+    if (id == X_SEQLS || id == X_SEQST) return (int32_t)seq_ui_bars[seq_ui_sel] - 1;   /* bars from 0 */
+    if (id == X_SEQLE) return (int32_t)seq_ui_bars[seq_ui_sel];
     if (id == X_PART) return QUAD_ON ? 4 : 2;
     if (id == X_OCTAVE) return 3;
     if (id == X_LAYER || id == X_LAYOUT) return 1;
@@ -242,7 +244,7 @@ static const char *ux_row_title(void)
         {"FX / EFFECT", "FX / MIX", "FX / EQ", "FX / DELAY", "FX / DELAY MIX", "FX / CHORUS", "FX / CHORUS MOD"},
         {"ARP", "ARP / GATE"},
         {"GLOBAL / PART", "GLOBAL / MODE", "GLOBAL / MIDI CHANNELS", "GLOBAL / SYSTEM", "GLOBAL / DIAGNOSTIC"},
-        {"SEQUENCER"}
+        {"SEQUENCER", "SEQUENCER / LOOP"}
     };
     return titles[ui.page][ui.row];
 }
@@ -414,6 +416,10 @@ static void ux_arp(void)
     ux_caption(text,(ui.status&2u) ? "HOLD ON" : "HOLD OFF");
 }
 
+#ifndef UX_RED
+#define UX_RED 0xF800u                   /* RGB565 red: the START marker (adapt if display.h has its own palette) */
+#endif
+
 /* SEQ:the position in the loop (a bar mark each bar while there are few), the notes left. Nothing
  * here walks the sequence: it all comes from the audio side's snapshot (sq_p_*). */
 static void ux_seq(void)
@@ -427,20 +433,28 @@ static void ux_seq(void)
     //text_cat(text, " / TRACK "); int_text((int32_t)track + 1, n); text_cat(text, n);
     // ux_center(8, 2, 224, &FONT_XS, text, UX_MUTED);
     //ux_center(8, 20, 224, &FONT_M, state, ui.seq_notice || sq_p_rec ? UX_AMBER : UX_TEXT);
-    cv_rect(0, 0, 240, 58, UX_RULE);
+    cv_rect(0, 2, 240, 58, UX_RULE);      /* the drawing sits 2 px lower; the loop trait goes under it (y 60..61) */
     if (bars <= 32)
-        for (i = 1; i < bars; i++) cv_rect( i * 240 / bars, 0, 1, 58, UX_MUTED);
+        for (i = 1; i < bars; i++) cv_rect( i * 240 / bars, 2, 1, 58, UX_MUTED);
     if (sq_p_run) {
         const int32_t x =  (int32_t)sq_p_pos * 239 / len;
-        cv_rect(0, 0, x , 58, sq_p_rec ? UX_AMBER : UX_TEXT);
-        cv_rect(x, 0, 2, 58, UX_AMBER);
+        cv_rect(0, 2, x , 58, sq_p_rec ? UX_AMBER : UX_TEXT);
+        cv_rect(x, 2, 2, 58, UX_AMBER);
     }
 
     for (i = 0; i < seq_cur.count; i++) { // display notes 
         uint32_t x = seq_cur.note[i].time * 239/len;
         uint32_t xlen = (seq_cur.note[i].time + seq_cur.note[i].duration ) * 239/len - x;
-        uint32_t y = seq_cur.note[i].track * 14;
+        uint32_t y = 2 + seq_cur.note[i].track * 14;
         cv_rect(x, y, xlen, 12, UX_MUTED);
+    }
+
+    {   /* markers (bars from 0): the loop [L.START, L.END) as a 2 px trait under the drawing, START as a red bar */
+        uint32_t ls, le, st;
+        seq_marks((uint32_t)bars, &ls, &le, &st);
+        if (le > ls)
+            cv_rect((int32_t)(ls * 240u / (uint32_t)bars), 60, (int32_t)(le * 240u / (uint32_t)bars - ls * 240u / (uint32_t)bars), 2, UX_TEXT);
+        cv_rect((int32_t)(st * 240u / (uint32_t)bars), 2, 2, 58, UX_RED);
     }
 
     {
@@ -466,7 +480,7 @@ static void ux_seq(void)
         }
     }
     text[0] = 0; text_cat(text, "FREE "); int_text((int32_t)seq_free(), n); text_cat(text, n);
-    ux_display_text(190, 60, &FONT_XS, text, UX_MUTED);
+    ux_display_text(190, 62, &FONT_XS, text, UX_MUTED);   /* 2 px lower, clear of the loop trait */
 }
 
 static void ux_voice(uint32_t row)     /* PLAY's voice rows: voice mode, unison and spread */
@@ -715,6 +729,7 @@ static void ux_draw(uint32_t areas)
         keys[2]=ux_hash(ux_hash(ux_hash(keys[2],sq_p_pos),(uint32_t)sq_p_run|(uint32_t)sq_p_rec<<1|(uint32_t)ui.seq_notice<<2),
             (uint32_t)sq_p_count|(uint32_t)sq_p_tcount[seq_track()&3u]<<16);
         keys[2]=ux_hash(ux_hash(ux_hash(keys[2],seq_ui_sel),seq_ui_bars[seq_ui_sel]),seq_ui_sig[seq_ui_sel]);
+        keys[2]=ux_hash(ux_hash(ux_hash(keys[2],sq_loop_start),sq_loop_end),sq_start);
         keys[3]=ux_hash(keys[3],sq_p_bar);
     }
     keys[3]=ux_hash(ux_hash(keys[3],ui.ref_serial),ui.ux_last_id);

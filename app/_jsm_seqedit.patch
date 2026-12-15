@@ -1,0 +1,409 @@
+--- a/seq.h
++++ b/seq.h
+@@ -43,10 +43,13 @@
+ enum {
+     SQC_BARS, SQC_SIG, SQC_REC, SQC_PLAY, SQC_CLOSE,
+     SQC_CLEAR_TRACK, SQC_CLEAR_ALL,
+-    SQC_QUANT_8, SQC_QUANT_16, SQC_ERASE_STEP
++    SQC_QUANT_8, SQC_QUANT_16, SQC_ERASE_STEP,
++    SQC_DUPLICATE, SQC_CLEAR_LOOP
+ };
+-enum { SQN_NONE, SQN_T1, SQN_T2, SQN_T3, SQN_T4, SQN_ALL, SQN_FULL };   /* notices for the status line */
+-static const char *const SEQ_NOTICE[] = {"", "T.1 CLEARED", "T.2 CLEARED", "T.3 CLEARED", "T.4 CLEARED", "SEQ CLEARED", "SEQ FULL"};
++enum { SQN_NONE, SQN_T1, SQN_T2, SQN_T3, SQN_T4, SQN_ALL, SQN_FULL,   /* notices for the status line */
++       SQN_DUP, SQN_LCLR, SQN_NOLOOP, SQN_STIN, SQN_OVER, SQN_FIT, SQN_COUNT };
++static const char *const SEQ_NOTICE[SQN_COUNT] = {"", "T.1 CLEARED", "T.2 CLEARED", "T.3 CLEARED", "T.4 CLEARED", "SEQ CLEARED", "SEQ FULL",
++    "LOOP COPIED", "LOOP CLEARED", "NO LOOP", "START IN LOOP", "COPY OVERLAPS", "COPY TOO LONG"};
+ 
+ 
+ #define METRO_CLICK_SAMPLES  140u     /* total click length in samples (e.g. 60..140) */
+@@ -153,10 +156,28 @@
+ /* main loop's mirrors of the knobs (the commands carry absolute values) */
+ static uint8_t seq_ui_sel, seq_ui_bars[NSEQ], seq_ui_sig[NSEQ];
+ 
++/* Markers, in bars counted from 0, volatile and never stored (reset when a sequence is loaded). The loop is
++ * [sq_loop_start, sq_loop_end): L.START included, L.END excluded. sq_start is where play begins. The main loop
++ * writes them (seq_edit), the audio interrupt reads them through seq_marks(), which re-clamps them to the bars. */
++static volatile uint8_t sq_loop_start, sq_loop_end, sq_start;
++
+ static int32_t seq_clamp(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : v > hi ? hi : v; }
+ static uint32_t seq_len(const seq_t *s) { return (uint32_t)s->bars * (s->sig3 ? 72u : 96u); }
+ static void seq_cmd(uint32_t cmd, int32_t arg) { ev_push_to(0, EV_SEQ, cmd, arg); }
+ 
++/* The markers as a consistent snapshot for `bars` bars: ls <= le <= bars, ls < bars, st < bars. */
++static void seq_marks(uint32_t bars, uint32_t *ls, uint32_t *le, uint32_t *st)
++{
++    uint32_t a = sq_loop_start, b = sq_loop_end, s = sq_start, t;
++    if (bars < 1u)
++        bars = 1u;
++    if (a > bars - 1u) a = bars - 1u;
++    if (b > bars) b = bars;
++    if (a > b) { t = a; a = b; b = t; }
++    if (s > bars - 1u) s = bars - 1u;
++    *ls = a; *le = b; *st = s;
++}
++
+ /* -------------------------------------------------------------- playback --- */
+ static void seq_midi(uint32_t on, uint32_t track, uint32_t note, uint32_t vel)
+ {
+@@ -434,6 +455,97 @@
+ }
+ 
+ 
++/* Notes of `track` that start in [t0, t1) (ticks) */
++static uint32_t seq_count_range(uint32_t track, uint32_t t0, uint32_t t1)
++{
++    const seq_t *const s = &seq_cur;
++    uint32_t i, c = 0;
++    for (i = 0; i < s->count; i++)
++        if (s->note[i].track == track && s->note[i].time >= t0 && s->note[i].time < t1)
++            c++;
++    return c;
++}
++
++/* Removes the notes of `track` that start in [t0, t1). The caller has closed the held notes (seq_close_open), because
++ * the pool is compacted and their indexes would be stale. A removed note that sounds is ended. */
++static uint32_t seq_remove_range(uint32_t track, uint32_t t0, uint32_t t1)
++{
++    seq_t *const s = &seq_cur;
++    uint32_t i, k = 0, removed = 0;
++    for (i = 0; i < s->count; i++) {
++        const seqnote_t n = s->note[i];
++        if (n.track == track && n.time >= t0 && n.time < t1) {
++            if (seq_sounding(track, n.note))
++                seq_note_end(track, n.note);
++            removed++;
++        } else {
++            s->note[k++] = n;
++        }
++    }
++    if (removed) {
++        for (i = k; i < s->count; i++)
++            s->note[i] = (seqnote_t){0};
++        s->count = (uint16_t)k;
++        sq_dirty[sq.active] = 1;
++        sq_p_edit++;
++        seq_recount();
++    }
++    return removed;
++}
++
++/* SEQ + F#: copies the notes of `track` from [L.START, L.END) to START (same length). Refused when the loop is empty,
++ * when START is inside the loop, when the copy would overlap the loop or leave the sequence, or when the pool is full. */
++static void seq_duplicate(uint32_t track)
++{
++    seq_t *const s = &seq_cur;
++    const uint32_t tpb = s->sig3 ? 72u : 96u;
++    uint32_t ls, le, st, n, src0, src1, dst0, dst1, i, n0;
++    if (track >= 4u)
++        return;
++    seq_marks(s->bars, &ls, &le, &st);
++    n = le - ls;
++    if (!n) { sq_p_notice = SQN_NOLOOP; return; }
++    if (st >= ls && st < le) { sq_p_notice = SQN_STIN; return; }
++    if (st + n > s->bars) { sq_p_notice = SQN_FIT; return; }
++    if (st < le && st + n > ls) { sq_p_notice = SQN_OVER; return; }
++    src0 = ls * tpb; src1 = le * tpb;
++    dst0 = st * tpb; dst1 = dst0 + (src1 - src0);
++    if ((uint32_t)s->count - seq_count_range(track, dst0, dst1) + seq_count_range(track, src0, src1) > SEQSIZE) {
++        sq_p_notice = SQN_FULL;
++        return;
++    }
++    seq_close_open(sq.pos);
++    seq_remove_range(track, dst0, dst1);
++    n0 = s->count;                       /* the copies are appended after the notes that were there */
++    for (i = 0; i < n0; i++) {
++        const seqnote_t src = s->note[i];
++        if (src.track == track && src.time >= src0 && src.time < src1) {
++            seqnote_t c = src;
++            c.time = (uint16_t)(src.time - src0 + dst0);
++            s->note[s->count++] = c;
++        }
++    }
++    sq_dirty[sq.active] = 1;
++    sq_p_edit++;
++    seq_recount();
++    sq_p_notice = SQN_DUP;
++}
++
++/* SEQ + G#: erases the notes of `track` that start in [L.START, L.END). Same guards on the loop and on START. */
++static void seq_clear_loop(uint32_t track)
++{
++    const uint32_t tpb = seq_cur.sig3 ? 72u : 96u;
++    uint32_t ls, le, st;
++    if (track >= 4u)
++        return;
++    seq_marks(seq_cur.bars, &ls, &le, &st);
++    if (le <= ls) { sq_p_notice = SQN_NOLOOP; return; }
++    if (st >= ls && st < le) { sq_p_notice = SQN_STIN; return; }
++    seq_close_open(sq.pos);
++    seq_remove_range(track, ls * tpb, le * tpb);
++    sq_p_notice = SQN_LCLR;
++}
++
+ static void seq_tick(void)
+ {
+     const uint32_t tpb = seq_cur.sig3 ? 72u : 96u;
+@@ -442,7 +554,13 @@
+         const uint32_t len = seq_len(&seq_cur);
+         sq.armed = 0;
+         sq.run = 1;
+-        sq.pos = len > tpb ? len - tpb : 0; /* démarre sur la dernière mesure */
++        {
++            uint32_t ls, le, st;
++            const uint32_t bars = seq_cur.bars;
++            seq_marks(bars, &ls, &le, &st);
++            /* démarre sur la mesure qui précède START (START = 0 : la dernière mesure), le tick suivant tombe sur START */
++            sq.pos = len > tpb ? ((st + bars - 1u) % bars) * tpb : 0;
++        }
+         if (sq.rec && metro.bars_left > 0u) {
+             metro_trig(); /* temps 1 de la 1re mesure (dernière mesure de la séquence) */
+         }
+@@ -567,6 +685,12 @@
+         /* Double croche = 6 ticks (24 ticks / 4), tolérance +-1 ticks */
+         seq_quantize_track((uint32_t)arg, 6u, 1u);
+         break;
++    case SQC_DUPLICATE:
++        seq_duplicate((uint32_t)arg);
++        break;
++    case SQC_CLEAR_LOOP:
++        seq_clear_loop((uint32_t)arg);
++        break;
+     case SQC_ERASE_STEP:
+         /* arg bit 8 = hold (1/0), bits 0..7 = track */
+         sq_erase_track = (uint8_t)(arg & 0xFF);
+@@ -587,10 +711,50 @@
+     }
+ }
+ 
+-/* The knobs: K1 the sequence, K2 the bars, K3 the meter. Returns the new value, or -1 if nothing changed. */
++/* The markers can't outlive a shorter sequence: bring them back inside `bars` (main loop). */
++static void seq_marks_fit(void)
++{
++    uint32_t ls, le, st;
++    seq_marks(seq_ui_bars[seq_ui_sel], &ls, &le, &st);
++    sq_loop_start = (uint8_t)ls;
++    sq_loop_end = (uint8_t)le;
++    sq_start = (uint8_t)st;
++}
++
++/* 3: L.START, 4: L.END, 5: START (bars from 0). L.START and L.END swap when they cross. */
++static int32_t seq_mark_edit(uint32_t which, int32_t d)
++{
++    const int32_t bars = (int32_t)seq_ui_bars[seq_ui_sel];
++    int32_t ls = sq_loop_start, le = sq_loop_end, v;
++    if (seq_ui_sel != sq_p_active)       /* still swapping */
++        return -1;
++    if (which == 5u) {
++        v = seq_clamp((int32_t)sq_start + d, 0, bars - 1);
++        if (v == (int32_t)sq_start)
++            return -1;
++        sq_start = (uint8_t)v;
++        return v;
++    }
++    if (which == 3u)
++        ls = seq_clamp(ls + d, 0, bars - 1);
++    else
++        le = seq_clamp(le + d, 0, bars);
++    if (ls > le) {
++        v = ls; ls = le; le = v;
++    }
++    if (ls == (int32_t)sq_loop_start && le == (int32_t)sq_loop_end)
++        return -1;
++    sq_loop_start = (uint8_t)ls;         /* the audio side re-sorts a snapshot taken in between */
++    sq_loop_end = (uint8_t)le;
++    return which == 3u ? ls : le;
++}
++
++/* The knobs: K1 the sequence, K2 the bars, K3 the meter, 3..5 the markers. Returns the new value, or -1 if nothing changed. */
+ static int32_t seq_edit(uint32_t which, int32_t d)
+ {
+     int32_t v;
++    if (which >= 3u)
++        return seq_mark_edit(which, d);
+     if (which == 0u) {
+         v = seq_clamp((int32_t)seq_ui_sel + (d > 0 ? 1 : -1), 0, (int32_t)NSEQ - 1);
+         if (v == (int32_t)seq_ui_sel)
+@@ -604,6 +768,7 @@
+             return -1;
+         seq_ui_bars[seq_ui_sel] = (uint8_t)v;
+         seq_cmd(SQC_BARS, v);
++        seq_marks_fit();
+     } else {
+         if (seq_ui_sel != sq_p_active)
+             return -1;
+@@ -700,6 +865,7 @@
+     seq_ui_bars[i] = seq_cur.bars;
+     seq_ui_sig[i] = seq_cur.sig3;
+     sq_dirty[i] = 0;
++    sq_loop_start = sq_loop_end = sq_start = 0;   /* markers are not stored */
+     sq.active = (uint8_t)i;
+     sq.run = sq.rec = sq.armed = 0;
+     sq.pos = 0;
+--- a/app.c
++++ b/app.c
+@@ -903,7 +903,7 @@
+ }
+ 
+ /* ------------------------------------------------------------------ pages --- */
+-enum { X_TEMPO = 100, X_VOICES, X_DRONE, X_CATEGORY, X_CPU, X_PEAK, X_SHED, X_RAW, X_DISPLAY, X_BI, X_LAYOUT, X_CHL, X_CHR, X_RANDOM, X_PART, X_LAYER, X_QCH3, X_QCH4, X_OCTAVE, X_SEQ, X_SEQLEN, X_SEQSIG, X_NONE = 255 };
++enum { X_TEMPO = 100, X_VOICES, X_DRONE, X_CATEGORY, X_CPU, X_PEAK, X_SHED, X_RAW, X_DISPLAY, X_BI, X_LAYOUT, X_CHL, X_CHR, X_RANDOM, X_PART, X_LAYER, X_QCH3, X_QCH4, X_OCTAVE, X_SEQ, X_SEQLEN, X_SEQSIG, X_SEQLS, X_SEQLE, X_SEQST, X_NONE = 255 };
+ 
+ static const char *const PNAME[S1_NPARAMS] = {
+     "OSC1", "OSC2", "PITCH", "FINE", "TRACK", "MIX", "SYNC", "RING", "PW", "SHIFT",
+@@ -959,7 +959,8 @@
+     {S1P_ARP_ON, S1P_ARP_TYPE, S1P_ARP_OCT_RANGE, S1P_ARP_BEAT},
+     {S1P_ARP_GATE, X_TEMPO, X_DRONE, X_NONE}};
+ static const uint8_t R_SEQ[][4] = {
+-    {X_SEQ, X_SEQLEN, X_SEQSIG, X_NONE}};   /* K1 sequence, K2 bars, K3 meter; REC / PLAY run it */
++    {X_SEQ, X_SEQLEN, X_SEQSIG, X_TEMPO},    /* K1 sequence, K2 bars, K3 meter, K4 tempo; REC / PLAY run it */
++    {X_SEQLS, X_SEQLE, X_SEQST, X_NONE}};    /* K1 loop start, K2 loop end, K3 play start (bars from 0) */
+ enum { GLOBAL_PART, GLOBAL_MODE, GLOBAL_CHANNELS, GLOBAL_SYSTEM, GLOBAL_DIAG };
+ static const uint8_t R_GLOBAL[][4] = {
+     {X_PART, X_VOICES, X_DRONE, X_OCTAVE},
+@@ -1050,6 +1051,9 @@
+     if (id == X_SEQ) return "SEQ";
+     if (id == X_SEQLEN) return "BARS";
+     if (id == X_SEQSIG) return "METER";
++    if (id == X_SEQLS) return "L.START";
++    if (id == X_SEQLE) return "L.END";
++    if (id == X_SEQST) return "START";
+     if (id == X_QCH3) return "3 CH";
+     if (id == X_QCH4) return "4 CH";
+     if (QUAD_ON && (id == X_CHL || id == X_CHR)) return id == X_CHL ? "1 CH" : "2 CH";
+@@ -1067,6 +1071,9 @@
+     if (id == X_SEQ) return seq_ui_sel;
+     if (id == X_SEQLEN) return seq_ui_bars[seq_ui_sel];
+     if (id == X_SEQSIG) return seq_ui_sig[seq_ui_sel];
++    if (id == X_SEQLS) return sq_loop_start;
++    if (id == X_SEQLE) return sq_loop_end;
++    if (id == X_SEQST) return sq_start;
+     if (id == X_QCH3) return set.quad_ch[2];
+     if (id == X_QCH4) return set.quad_ch[3];
+     if (id == X_BI) return MODE_VALUE;
+@@ -1348,8 +1355,8 @@
+     } else if (id == X_OCTAVE) {
+         octave_step(d > 0 ? 1 : -1);
+         return;
+-    } else if (id == X_SEQ || id == X_SEQLEN || id == X_SEQSIG) {
+-        v = seq_edit(id == X_SEQ ? 0u : id == X_SEQLEN ? 1u : 2u, d);
++    } else if (id == X_SEQ || id == X_SEQLEN || id == X_SEQSIG || id == X_SEQLS || id == X_SEQLE || id == X_SEQST) {
++        v = seq_edit(id == X_SEQ ? 0u : id == X_SEQLEN ? 1u : id == X_SEQSIG ? 2u : id == X_SEQLS ? 3u : id == X_SEQLE ? 4u : 5u, d);
+         if (v < 0)
+             return;
+     } else if (id == X_CHL || id == X_CHR || id == X_QCH3 || id == X_QCH4) {
+@@ -1743,6 +1750,12 @@
+                         seq_cmd(SQC_ERASE_STEP, (int32_t)(seq_track() | (1u << 8)));
+                         app_say_priority("ERASE REC", 0, 1);
+                     }
++                } else if (k == black_key_index(0u)) {   /* F#: DUPLICATE L.START..L.END to START */
++                    seq_cmd(SQC_DUPLICATE, (int32_t)seq_track());
++                    ui.redraw = UX_ALL;
++                } else if (k == black_key_index(1u)) {   /* G#: CLEAR L.START..L.END */
++                    seq_cmd(SQC_CLEAR_LOOP, (int32_t)seq_track());
++                    ui.redraw = UX_ALL;
+                 }
+             }
+             continue;
+@@ -2449,7 +2462,7 @@
+             sq_p_notice = 0;
+             ui.seq_notice = notice;
+             ui.seq_until = now + 2000u;
+-            app_say("SEQ", SEQ_NOTICE[notice < 7u ? notice : 0]);
++            app_say("SEQ", SEQ_NOTICE[notice < SQN_COUNT ? notice : 0]);
+             ui.redraw |= UX_GRAPH;
+         }
+         if (ui.seq_notice && now >= ui.seq_until) {
+--- a/ui/nord.h
++++ b/ui/nord.h
+@@ -32,7 +32,7 @@
+ 
+ static int32_t ux_lo(uint32_t id)
+ {
+-    if (id == X_SEQ || id == X_SEQSIG) return 0;
++    if (id == X_SEQ || id == X_SEQSIG || id == X_SEQLS || id == X_SEQLE || id == X_SEQST) return 0;
+     if (id == X_SEQLEN) return 1;
+     if (id == X_OCTAVE) return -3;
+     if (id == X_RANDOM || id == X_LAYER) return 0;
+@@ -43,6 +43,8 @@
+     if (id == X_SEQ) return (int32_t)NSEQ - 1;
+     if (id == X_SEQLEN) return (int32_t)SEQ_MAX_BARS;
+     if (id == X_SEQSIG) return 1;
++    if (id == X_SEQLS || id == X_SEQST) return (int32_t)seq_ui_bars[seq_ui_sel] - 1;   /* bars from 0 */
++    if (id == X_SEQLE) return (int32_t)seq_ui_bars[seq_ui_sel];
+     if (id == X_PART) return QUAD_ON ? 4 : 2;
+     if (id == X_OCTAVE) return 3;
+     if (id == X_LAYER || id == X_LAYOUT) return 1;
+@@ -242,7 +244,7 @@
+         {"FX / EFFECT", "FX / MIX", "FX / EQ", "FX / DELAY", "FX / DELAY MIX", "FX / CHORUS", "FX / CHORUS MOD"},
+         {"ARP", "ARP / GATE"},
+         {"GLOBAL / PART", "GLOBAL / MODE", "GLOBAL / MIDI CHANNELS", "GLOBAL / SYSTEM", "GLOBAL / DIAGNOSTIC"},
+-        {"SEQUENCER"}
++        {"SEQUENCER", "SEQUENCER / LOOP"}
+     };
+     return titles[ui.page][ui.row];
+ }
+@@ -414,6 +416,10 @@
+     ux_caption(text,(ui.status&2u) ? "HOLD ON" : "HOLD OFF");
+ }
+ 
++#ifndef UX_RED
++#define UX_RED 0xF800u                   /* RGB565 red: the START marker (adapt if display.h has its own palette) */
++#endif
++
+ /* SEQ:the position in the loop (a bar mark each bar while there are few), the notes left. Nothing
+  * here walks the sequence: it all comes from the audio side's snapshot (sq_p_*). */
+ static void ux_seq(void)
+@@ -427,22 +433,30 @@
+     //text_cat(text, " / TRACK "); int_text((int32_t)track + 1, n); text_cat(text, n);
+     // ux_center(8, 2, 224, &FONT_XS, text, UX_MUTED);
+     //ux_center(8, 20, 224, &FONT_M, state, ui.seq_notice || sq_p_rec ? UX_AMBER : UX_TEXT);
+-    cv_rect(0, 0, 240, 58, UX_RULE);
++    cv_rect(0, 2, 240, 58, UX_RULE);      /* the drawing sits 2 px lower; the loop trait goes under it (y 60..61) */
+     if (bars <= 32)
+-        for (i = 1; i < bars; i++) cv_rect( i * 240 / bars, 0, 1, 58, UX_MUTED);
++        for (i = 1; i < bars; i++) cv_rect( i * 240 / bars, 2, 1, 58, UX_MUTED);
+     if (sq_p_run) {
+         const int32_t x =  (int32_t)sq_p_pos * 239 / len;
+-        cv_rect(0, 0, x , 58, sq_p_rec ? UX_AMBER : UX_TEXT);
+-        cv_rect(x, 0, 2, 58, UX_AMBER);
++        cv_rect(0, 2, x , 58, sq_p_rec ? UX_AMBER : UX_TEXT);
++        cv_rect(x, 2, 2, 58, UX_AMBER);
+     }
+ 
+     for (i = 0; i < seq_cur.count; i++) { // display notes 
+         uint32_t x = seq_cur.note[i].time * 239/len;
+         uint32_t xlen = (seq_cur.note[i].time + seq_cur.note[i].duration ) * 239/len - x;
+-        uint32_t y = seq_cur.note[i].track * 14;
++        uint32_t y = 2 + seq_cur.note[i].track * 14;
+         cv_rect(x, y, xlen, 12, UX_MUTED);
+     }
+ 
++    {   /* markers (bars from 0): the loop [L.START, L.END) as a 2 px trait under the drawing, START as a red bar */
++        uint32_t ls, le, st;
++        seq_marks((uint32_t)bars, &ls, &le, &st);
++        if (le > ls)
++            cv_rect((int32_t)(ls * 240u / (uint32_t)bars), 60, (int32_t)(le * 240u / (uint32_t)bars - ls * 240u / (uint32_t)bars), 2, UX_TEXT);
++        cv_rect((int32_t)(st * 240u / (uint32_t)bars), 2, 2, 58, UX_RED);
++    }
++
+     {
+         const uint32_t count = QUAD_ON ? NPARTS : (BI_ON ? 2u : 1u);
+         int32_t i;
+@@ -466,7 +480,7 @@
+         }
+     }
+     text[0] = 0; text_cat(text, "FREE "); int_text((int32_t)seq_free(), n); text_cat(text, n);
+-    ux_display_text(190, 60, &FONT_XS, text, UX_MUTED);
++    ux_display_text(190, 62, &FONT_XS, text, UX_MUTED);   /* 2 px lower, clear of the loop trait */
+ }
+ 
+ static void ux_voice(uint32_t row)     /* PLAY's voice rows: voice mode, unison and spread */
+@@ -715,6 +729,7 @@
+         keys[2]=ux_hash(ux_hash(ux_hash(keys[2],sq_p_pos),(uint32_t)sq_p_run|(uint32_t)sq_p_rec<<1|(uint32_t)ui.seq_notice<<2),
+             (uint32_t)sq_p_count|(uint32_t)sq_p_tcount[seq_track()&3u]<<16);
+         keys[2]=ux_hash(ux_hash(ux_hash(keys[2],seq_ui_sel),seq_ui_bars[seq_ui_sel]),seq_ui_sig[seq_ui_sel]);
++        keys[2]=ux_hash(ux_hash(ux_hash(keys[2],sq_loop_start),sq_loop_end),sq_start);
+         keys[3]=ux_hash(keys[3],sq_p_bar);
+     }
+     keys[3]=ux_hash(ux_hash(keys[3],ui.ref_serial),ui.ux_last_id);

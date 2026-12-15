@@ -624,7 +624,8 @@ static struct {
     uint32_t rec_ms, seq_until;
     uint8_t msg_priority;
     uint32_t ref_serial;
-    uint8_t seq_key_hint;
+    uint8_t seq_key_hint, seq_used;      /* SEQ held: a key was used with it (so releasing it changes nothing) */
+    uint32_t seq_ms;                     /* when SEQ was pressed */
 } ui;
 
 enum { UX_HEAD = 1, UX_BAR = 2, UX_GRAPH = 4, UX_CELLS = 8, UX_FOOT = 16, UX_ALL = 31 };
@@ -903,7 +904,7 @@ static void index_text(uint32_t i, char *b)   /* P03: built in; 012: the user's 
 }
 
 /* ------------------------------------------------------------------ pages --- */
-enum { X_TEMPO = 100, X_VOICES, X_DRONE, X_CATEGORY, X_CPU, X_PEAK, X_SHED, X_RAW, X_DISPLAY, X_BI, X_LAYOUT, X_CHL, X_CHR, X_RANDOM, X_PART, X_LAYER, X_QCH3, X_QCH4, X_OCTAVE, X_SEQ, X_SEQLEN, X_SEQSIG, X_NONE = 255 };
+enum { X_TEMPO = 100, X_VOICES, X_DRONE, X_CATEGORY, X_CPU, X_PEAK, X_SHED, X_RAW, X_DISPLAY, X_BI, X_LAYOUT, X_CHL, X_CHR, X_RANDOM, X_PART, X_LAYER, X_QCH3, X_QCH4, X_OCTAVE, X_SEQ, X_SEQLEN, X_SEQSIG, X_SEQLS, X_SEQLE, X_SEQST, X_NONE = 255 };
 
 static const char *const PNAME[S1_NPARAMS] = {
     "OSC1", "OSC2", "PITCH", "FINE", "TRACK", "MIX", "SYNC", "RING", "PW", "SHIFT",
@@ -959,7 +960,8 @@ static const uint8_t R_ARP[][4] = {
     {S1P_ARP_ON, S1P_ARP_TYPE, S1P_ARP_OCT_RANGE, S1P_ARP_BEAT},
     {S1P_ARP_GATE, X_TEMPO, X_DRONE, X_NONE}};
 static const uint8_t R_SEQ[][4] = {
-    {X_SEQ, X_SEQLEN, X_SEQSIG, X_NONE}};   /* K1 sequence, K2 bars, K3 meter; REC / PLAY run it */
+    {X_SEQ, X_SEQLEN, X_SEQSIG, X_TEMPO},    /* K1 sequence, K2 bars, K3 meter, K4 tempo; REC / PLAY run it */
+    {X_SEQLS, X_SEQLE, X_SEQST, X_NONE}};    /* K1 loop start, K2 loop end, K3 play start (bars from 0) */
 enum { GLOBAL_PART, GLOBAL_MODE, GLOBAL_CHANNELS, GLOBAL_SYSTEM, GLOBAL_DIAG };
 static const uint8_t R_GLOBAL[][4] = {
     {X_PART, X_VOICES, X_DRONE, X_OCTAVE},
@@ -1050,6 +1052,9 @@ static const char *cell_name(uint32_t id)
     if (id == X_SEQ) return "SEQ";
     if (id == X_SEQLEN) return "BARS";
     if (id == X_SEQSIG) return "METER";
+    if (id == X_SEQLS) return "L.START";
+    if (id == X_SEQLE) return "L.END";
+    if (id == X_SEQST) return "START";
     if (id == X_QCH3) return "3 CH";
     if (id == X_QCH4) return "4 CH";
     if (QUAD_ON && (id == X_CHL || id == X_CHR)) return id == X_CHL ? "1 CH" : "2 CH";
@@ -1067,6 +1072,9 @@ static int32_t cell_value(uint32_t id)
     if (id == X_SEQ) return seq_ui_sel;
     if (id == X_SEQLEN) return seq_ui_bars[seq_ui_sel];
     if (id == X_SEQSIG) return seq_ui_sig[seq_ui_sel];
+    if (id == X_SEQLS) return sq_loop_start;
+    if (id == X_SEQLE) return sq_loop_end;
+    if (id == X_SEQST) return sq_start;
     if (id == X_QCH3) return set.quad_ch[2];
     if (id == X_QCH4) return set.quad_ch[3];
     if (id == X_BI) return MODE_VALUE;
@@ -1348,8 +1356,8 @@ static void cell_edit(uint32_t id, int32_t d)
     } else if (id == X_OCTAVE) {
         octave_step(d > 0 ? 1 : -1);
         return;
-    } else if (id == X_SEQ || id == X_SEQLEN || id == X_SEQSIG) {
-        v = seq_edit(id == X_SEQ ? 0u : id == X_SEQLEN ? 1u : 2u, d);
+    } else if (id == X_SEQ || id == X_SEQLEN || id == X_SEQSIG || id == X_SEQLS || id == X_SEQLE || id == X_SEQST) {
+        v = seq_edit(id == X_SEQ ? 0u : id == X_SEQLEN ? 1u : id == X_SEQSIG ? 2u : id == X_SEQLS ? 3u : id == X_SEQLE ? 4u : 5u, d);
         if (v < 0)
             return;
     } else if (id == X_CHL || id == X_CHR || id == X_QCH3 || id == X_QCH4) {
@@ -1613,6 +1621,7 @@ static void octave_step(int32_t d)
 }
 
 static uint32_t seq_track(void) { return MULTI_ON ? cur_part : 0u; }   /* the track the panel is on */
+#define SEQ_LONG_MS 500u                 /* SEQ held this long: no page change, the SEQ + key functions instead */
 
 static void input(void)
 {
@@ -1691,11 +1700,16 @@ static void input(void)
             focus_set(QUAD_ON ? (cur_part + (was & (1u << B_OCTUP) ? 1u : 3u)) % NPARTS : was & (1u << B_OCTUP) ? 1u : 0u);
     }
 
+    if ((btn & (1u << B_SEQ)) && !(ui.btn & (1u << B_SEQ))) {
+        ui.seq_ms = plat_ms();
+        ui.seq_used = 0;
+    }
+    /* SEQ as a modifier: at once on the SEQ page, after a long press elsewhere */
+    const uint32_t seq_mod = ((btn & (1u << B_SEQ)) != 0u) && (ui.page == PAGE_SEQ || plat_ms() - ui.seq_ms >= SEQ_LONG_MS);
     {
-        const uint32_t seq_held_on_page = (ui.page == PAGE_SEQ) && ((btn & (1u << B_SEQ)) != 0u);
         const uint32_t w2 = white_key_index(2u); /* A */
 
-        if (seq_held_on_page) {
+        if (seq_mod) {
             if (!ui.seq_key_hint) {
                 ui.seq_key_hint = 1u;
                 app_say_priority("F:Q1/8 G:Q1/16 A:DEL", 0, 1);
@@ -1706,7 +1720,8 @@ static void input(void)
             ui.redraw = UX_ALL;
         }
 
-        if (!(btn & (1u << B_SEQ)) && (ui.btn & (1u << B_SEQ))) {
+        /* only a short tap with no key changes page (or row); a long press or a SEQ + key action does not */
+        if (!(btn & (1u << B_SEQ)) && (ui.btn & (1u << B_SEQ)) && !ui.seq_used && plat_ms() - ui.seq_ms < SEQ_LONG_MS) {
             if (ui.page == PAGE_SEQ)
                 ui.row = (ui.row + 1u) % PAGES[PAGE_SEQ].nrows;
             else {
@@ -1718,7 +1733,7 @@ static void input(void)
             ui.redraw = UX_ALL;
         }
 
-        if (seq_held_on_page && w2 < NKEYS) {
+        if (seq_mod && w2 < NKEYS) {
             const uint8_t erase_active = (uint8_t)(((keys & (1u << w2)) != 0u) && sq_p_run && sq_p_rec);
             const uint8_t prev_active = (uint8_t)(((ui.keys & (1u << w2)) != 0u) && sq_p_run && sq_p_rec);
             if (erase_active != prev_active) {
@@ -1728,8 +1743,9 @@ static void input(void)
     }    
     for (k = 0; k < NKEYS; k++) {            /* key 0 is F3 (MIDI 53) */
         const uint32_t bit = 1u << k;
-        if ((ui.page == PAGE_SEQ) && (btn & (1u << B_SEQ))) {
+        if (seq_mod) {
             if ((keys & bit) && !(ui.keys & bit)) {
+                ui.seq_used = 1;
 if (k == white_key_index(0u)) {
                     seq_cmd(SQC_QUANT_8, (int32_t)seq_track());
                     ui.redraw = UX_ALL;
@@ -1743,6 +1759,12 @@ if (k == white_key_index(0u)) {
                         seq_cmd(SQC_ERASE_STEP, (int32_t)(seq_track() | (1u << 8)));
                         app_say_priority("ERASE REC", 0, 1);
                     }
+                } else if (k == black_key_index(0u)) {   /* F#: DUPLICATE L.START..L.END to START */
+                    seq_cmd(SQC_DUPLICATE, (int32_t)seq_track());
+                    ui.redraw = UX_ALL;
+                } else if (k == black_key_index(1u)) {   /* G#: CLEAR L.START..L.END */
+                    seq_cmd(SQC_CLEAR_LOOP, (int32_t)seq_track());
+                    ui.redraw = UX_ALL;
                 }
             }
             continue;
@@ -2449,7 +2471,7 @@ void app_frame(void)
             sq_p_notice = 0;
             ui.seq_notice = notice;
             ui.seq_until = now + 2000u;
-            app_say("SEQ", SEQ_NOTICE[notice < 7u ? notice : 0]);
+            app_say("SEQ", SEQ_NOTICE[notice < SQN_COUNT ? notice : 0]);
             ui.redraw |= UX_GRAPH;
         }
         if (ui.seq_notice && now >= ui.seq_until) {
