@@ -163,7 +163,7 @@ static void ux_envelope(int which)
 
 }
 
-static void ux_controls(void)
+static void ux_controls(void) // bottom knobs
 {
     uint32_t c;
     cv_begin(240, 80, UX_PANEL);
@@ -199,7 +199,7 @@ static const char *ux_play_state(void)
         cur.values[S1P_ARP_ON] ? "ARP ON / HOLD OFF" : "ARP OFF / HOLD OFF";
 }
 
-static void ux_status(void)
+static void ux_status(void) // small status, number of active voices
 {
     char text[40], n[12];
     cv_begin(40, 16, UX_BG);
@@ -414,7 +414,7 @@ static void ux_arp(void)
     ux_caption(text,(ui.status&2u) ? "HOLD ON" : "HOLD OFF");
 }
 
-/* SEQ: the status line, the position in the loop (a bar mark each bar while there are few), the notes left. Nothing
+/* SEQ:the position in the loop (a bar mark each bar while there are few), the notes left. Nothing
  * here walks the sequence: it all comes from the audio side's snapshot (sq_p_*). */
 static void ux_seq(void)
 {
@@ -553,7 +553,7 @@ static void ux_graph(void)
     else if(ui.page==0 && ui.row==5) ux_big("PATCH SETTINGS", "VARIATION / CATEGORY", "SAVE TO KEEP PATCH EDITS");
     else if(ui.page==0) ux_voice(ui.row-HOME_VOICE_ROW);
     else ux_global();
-    cv_blit(0,41);
+    cv_blit(0,42);
 }
 
 static int ux_motion(void)
@@ -585,7 +585,7 @@ static int32_t stereo_diff_width(float l, float r)
     return clamped < 0.0f ? -w : w;
 }
 
-static void ux_vumeter(void)
+static void ux_vumeter(void) // Top viewmeters, 2px
 {
     const float l = ux_vu_l;
     const float r = ux_vu_r;
@@ -612,7 +612,7 @@ static void ux_vumeter(void)
     cv_rect(200, 0, clamp((int32_t)shown_cpu, 0, 100) * 40 / 100, 2, shown_cpu > 85 ? UX_AMBER : UX_TEXT);
     cv_blit(0, 0);
 }
-static void ux_header(void)
+static void ux_header(void)  // Top header
 {
     char text[40], label[48], num[8];
     cv_begin(240, 38, UX_BG);
@@ -631,6 +631,7 @@ static void ux_header(void)
 
     ux_fit(text, sizeof text, label, &FONT_M, 154);
     ux_display_text(6, 0, &FONT_M, text, UX_TEXT);
+
     cv_blit(0, 2);
 }
 
@@ -639,11 +640,16 @@ static uint32_t ux_cache[5];
 static uint8_t ux_cache_valid;
 static uint32_t ux_hash(uint32_t hash, uint32_t value) { return (hash^value)*16777619u; }
 
-static void ux_module(void) // JSM app_say toast message msg
+static void ux_module(void) // JSM subpage (row) line indicator + app_say toast message msg
 {
     static uint8_t was_active = 0;
     char fitted[40];
     const uint8_t active = (uint8_t)(plat_ms() < ui.msg_until && ui.msg_priority > 0 && ui.msg[0][0] != '\0');
+    cv_begin(240, 2, UX_BG); // subpage (row) line indicator 
+    uint32_t p = 240u / PAGES[ui.page].nrows, i;
+    for (i = 0u; i < PAGES[ui.page].nrows; i++) cv_rect(p * i, 0, p-2, 2, UX_RULE);
+    cv_rect(p * ui.row, 0, p-2, 2, UX_MUTED);
+    cv_blit(0, 40);
 
     if (active) {
         cv_begin(240, 20, UX_BG);
