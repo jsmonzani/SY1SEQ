@@ -116,8 +116,7 @@ static void ux_filter(void)
         cv_line(cutoff + 9, 39, cutoff + (type == 0 ? 28 : 16), 59, line);
     }
     cv_rect(cutoff - 2, peak - 2, 5, 5, line);
-    ux_display_text(12, 64, &FONT_XS, "LOW", UX_MUTED);
-    ux_display_text(227 - ux_display_width(&FONT_XS, "HIGH"), 64, &FONT_XS, "HIGH", UX_MUTED);
+
 }
 
 static void ux_envelope(int which)
@@ -147,7 +146,7 @@ static void ux_envelope(int which)
         const uint16_t color = selected ? UX_AMBER : UX_TEXT;
         cv_line(xs[i], ys[i], xs[i + 1], ys[i + 1], color);
         cv_rect(xs[i + 1] - 2, ys[i + 1] - 2, 4, 4, color);
-        ux_center(i * 60, 64, 60, &FONT_XS, labels[i], selected ? UX_AMBER : UX_MUTED);
+        //ux_center(i * 60, 64, 60, &FONT_XS, labels[i], selected ? UX_AMBER : UX_MUTED);
     }
     if (ux_live.active && ux_live.stage[which]) {
         const int32_t stage = ux_live.stage[which];
@@ -184,8 +183,9 @@ static void ux_controls(void) // bottom knobs
         ux_center(x + 3, 7, 54, &FONT_M, ux_label(id), active ? UX_AMBER : UX_MUTED); //JSM draw big
         ux_indicator(id, x + 7, color);
         ux_value(id, cell_value(id), text, &unit);
-        const felucca_font_t *font = ux_display_width(&FONT_M,text) <= 52 ? &FONT_M :
-            ux_display_width(&FONT_S,text) <= 52 ? &FONT_S : &FONT_XS;
+        const felucca_font_t *font = ux_display_width(&FONT_M,text) <= 52 ? &FONT_M : 
+            //&FONT_S;
+            ux_display_width(&FONT_S,text) <= 52 ? &FONT_S : &FONT_XS; 
         ux_center(x + 3, 40, 54, font, text, color);
         ux_center(x + 3, 66, 54, &FONT_T, id >= X_CPU && id <= X_RAW ? "READ ONLY" : unit, UX_MUTED);
     }
