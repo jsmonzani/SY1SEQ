@@ -164,7 +164,7 @@ static void ux_envelope(int which)
 
 }
 
-static void ux_controls(void) // bottom knobs
+static void  ux_controls(void) // bottom knobs
 {
     uint32_t c;
     cv_begin(240, 80, UX_PANEL);
@@ -190,6 +190,22 @@ static void ux_controls(void) // bottom knobs
             ux_display_width(&FONT_S,text) <= 52 ? &FONT_S : &FONT_XS; 
         ux_center(x + 3, 40, 54, font, text, color);
         ux_center(x + 3, 66, 54, &FONT_T, id >= X_CPU && id <= X_RAW ? "READ ONLY" : unit, UX_MUTED);
+    }
+    if (plat_ms() < ui.msg_until && ui.msg_priority > 0 && ui.msg[0][0] != '\0') {
+        uint32_t nlines = 0u, l;
+        for (l = 0u; l < 3u; l++) {
+            if (ui.msg[l][0] != '\0') nlines = l + 1u;
+        }
+        const int32_t step = 22;
+        const int32_t top_y = (80 - (int32_t)nlines * step) / 2;
+        const uint16_t tcol = ui.msg_priority >= 2 ? UX_AMBER : UX_TEXT;
+        cv_rect(0, 0, 240, 80, UX_BG);
+        cv_rect(0, 0, 240, 2, ui.msg_priority >= 2 ? UX_AMBER : UX_RULE);
+        for (l = 0u; l < nlines; l++) {
+            const felucca_font_t *tfont = ux_display_width(&FONT_M, ui.msg[l]) <= 228 ? &FONT_M :
+                ux_display_width(&FONT_S, ui.msg[l]) <= 228 ? &FONT_S : &FONT_XS;
+            ux_center(6, top_y + (int32_t)l * step, 228, tfont, ui.msg[l], tcol);
+        }
     }
     cv_blit(0, 136 +24 /*JSM no status bar at the bottom, more room for me*/);
 }
@@ -658,55 +674,14 @@ static uint32_t ux_cache[5];
 static uint8_t ux_cache_valid;
 static uint32_t ux_hash(uint32_t hash, uint32_t value) { return (hash^value)*16777619u; }
 
-static void ux_module(void) // JSM subpage (row) line indicator + app_say toast message msg
+static void ux_module(void) // JSM subpage (row) line indicator
 {
-    static uint8_t was_active = 0;
-    char fitted[40];
-    const uint8_t active = (uint8_t)(plat_ms() < ui.msg_until && ui.msg_priority > 0 && ui.msg[0][0] != '\0');
-    cv_begin(240, 2, UX_BG); // subpage (row) line indicator 
     uint32_t p = 240u / PAGES[ui.page].nrows, i;
+    cv_begin(240, 2, UX_BG); // subpage (row) line indicator
     for (i = 0u; i < PAGES[ui.page].nrows; i++) cv_rect(p * i, 0, p-2, 2, UX_RULE);
     cv_rect(p * ui.row, 0, p-2, 2, UX_MUTED);
     cv_blit(0, 40);
-
-    if (active) {
-        cv_begin(240, 20, UX_BG);
-        ux_fit(fitted, sizeof fitted, ui.msg[0], &FONT_M, 238);
-        ux_display_text(2, 0, &FONT_M, fitted, UX_TEXT);
-        cv_blit(0, 2);
-        was_active = 1;
-        return;
-    }
-
-    if (was_active) {
-        was_active = 0;
-        cv_begin(240, 20, UX_BG);
-        cv_blit(0, 2);
-        ux_cache_valid &= (uint8_t)~(1u << 0);
-        ui.redraw |= (1u << 0);   
-    }
-    /*char text[52], fitted[40], n[24];
-    const int message=plat_ms()<ui.msg_until && ui.msg_priority>0;
-    cv_begin(240,20,UX_BG);
-    ux_fit(fitted,sizeof fitted,message ? PAGES[ui.page].title : ux_row_title(),&FONT_S,message?72:190);
-    ux_display_text(6,0,&FONT_S,fitted,UX_TEXT);
-    text[0]=0;
-    if(message) {
-        text_cat(text,ui.msg[0]);text_cat(text," ");
-        if(ux_equal(ui.msg[0],"SAVED")) index_text(cur_index,n);
-        else if(ux_equal(ui.msg[0],"REVERT")) {n[0]=0;text_cat(n,"OK");}
-        else {ux_fit(n,sizeof n,ui.msg[1],&FONT_T,65);}
-        text_cat(text,n);
-    } else {
-        int_text((int32_t)ui.row+1,text);text_cat(text,"/");int_text(PAGES[ui.page].nrows,n);text_cat(text,n);
-    }
-    const felucca_font_t *font=message?&FONT_T:&FONT_S;
-    ux_fit(fitted,sizeof fitted,text,font,message?146:32);
-    ux_display_text(234-ux_display_width(font,fitted),message?2:0,font,fitted,UX_TEXT);
-    cv_blit(0,40);*/
 }
-
-
 static void ux_draw(uint32_t areas)
 {
     uint32_t keys[5]={2166136261u,2166136261u,2166136261u,2166136261u,2166136261u},i;
@@ -717,9 +692,11 @@ static void ux_draw(uint32_t areas)
     keys[2]=ux_hash(keys[2],(uint32_t)(ui.ux_focus+1));
     keys[3]=ux_hash(keys[3],(uint32_t)(ui.ux_focus+1));
     const int message=plat_ms()<ui.msg_until && ui.msg_priority>0;
-    keys[1]=ux_hash(keys[1],(uint32_t)message);
-    if(message) for(i=0;i<24;i++) {
-        keys[1]=ux_hash(keys[1],(uint8_t)ui.msg[0][i]);keys[1]=ux_hash(keys[1],(uint8_t)ui.msg[1][i]);
+    keys[3]=ux_hash(keys[3],(uint32_t)message);
+    if(message) for(i=0;i<32;i++) {
+        keys[3]=ux_hash(keys[3],(uint8_t)ui.msg[0][i]);
+        keys[3]=ux_hash(keys[3],(uint8_t)ui.msg[1][i]);
+        keys[3]=ux_hash(keys[3],(uint8_t)ui.msg[2][i]);
     }
     keys[1]=ux_hash(keys[1],cur_index);
     keys[2]=ux_hash(keys[2],ui.ref_serial);

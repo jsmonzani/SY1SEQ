@@ -604,7 +604,7 @@ void app_overload(void) { shed = 1; }
 
 /* ---------------------------------------------------------------- patches --- */
 static struct {
-    char msg[2][24];
+    char msg[3][24];
     uint32_t msg_until;
     uint32_t keys, btn;
     uint8_t held_note[NKEYS];            /* the note each held key started (the octave may change under it) */
@@ -1095,25 +1095,35 @@ static int32_t cell_value(uint32_t id)
 
 void app_say_priority(const char *a, const char *b, uint8_t priority)
 {
-    uint32_t i;
-    char t[48];
+    char t[96];
+    uint32_t line = 0u, col = 0u, i = 0u;
+
+    t[0] = 0;
+    if (a) text_cat(t, a);
+    if (b && b[0]) { text_cat(t, " "); text_cat(t, b); }
 
     if (ann_on()) {
-        t[0] = 0;
-        if (a) text_cat(t, a);
-        if (b && b[0]) { text_cat(t, " "); text_cat(t, b); }
         ann_say(t, 0, ANN_NOW | (priority == 2 ? ANN_KEEP : 0));
     }
     if (plat_ms() < ui.msg_until && priority < ui.msg_priority) return;
     ui.msg_priority = priority;
-    for (i = 0; i < 23u && a && a[i]; i++)
-        ui.msg[0][i] = a[i];
-    ui.msg[0][i] = 0;
-    for (i = 0; i < 23u && b && b[i]; i++)
-        ui.msg[1][i] = b[i];
-    ui.msg[1][i] = 0;
+
+    for (i = 0u; t[i] && line < 3u; i++) {
+        if (t[i] == '\n') {
+            ui.msg[line][col] = 0;
+            line++;
+            col = 0u;
+        } else if (col + 1u < sizeof ui.msg[0]) {
+            ui.msg[line][col++] = t[i];
+        }
+    }
+    if (line < 3u)
+        ui.msg[line][col] = 0;
+    for (line = line + (col > 0u || (i > 0u && t[i - 1u] == '\n') ? 1u : 0u); line < 3u; line++)
+        ui.msg[line][0] = 0;
+
     ui.msg_until = plat_ms() + 1300u;
-    ui.redraw |= UX_BAR;
+    ui.redraw |= UX_CELLS;
 }
 
 void app_say(const char *a, const char *b)
@@ -1581,6 +1591,21 @@ static uint32_t save_mode_key_leds(void)
     return mask;
 }
 
+static uint32_t seq_mode_key_leds(void) // which leds to light for seq pressed
+{
+    uint32_t mask = 0u;
+
+    for (uint32_t i = 0u; i < 3u; i++) {
+        const uint32_t wk = white_key_index(i);
+        if (wk < NKEYS) mask |= 1u << wk;
+    }
+    for (uint32_t i = 0u; i < 2u; i++) {
+        const uint32_t bk = black_key_index(i);
+        if (bk < NKEYS) mask |= 1u << bk;
+    }
+    return mask;
+}
+
 static void save_patch(void)
 {
     uint8_t rec[BANK_REC];
@@ -1712,7 +1737,7 @@ static void input(void)
         if (seq_mod) {
             if (!ui.seq_key_hint) {
                 ui.seq_key_hint = 1u;
-                app_say_priority("F:Q1/8 G:Q1/16 A:DEL", 0, 1);
+                app_say_priority("White: Quantize 1/8-16\nDelete\nBlack: Duplicate, Delete", 0, 1);
             }
         } else if (ui.seq_key_hint) {
             ui.seq_key_hint = 0u;
@@ -1762,9 +1787,11 @@ if (k == white_key_index(0u)) {
                 } else if (k == black_key_index(0u)) {   /* F#: DUPLICATE L.START..L.END to START */
                     seq_cmd(SQC_DUPLICATE, (int32_t)seq_track());
                     ui.redraw = UX_ALL;
+                    app_say_priority("DUPLICATED", 0, 1);
                 } else if (k == black_key_index(1u)) {   /* G#: CLEAR L.START..L.END */
                     seq_cmd(SQC_CLEAR_LOOP, (int32_t)seq_track());
                     ui.redraw = UX_ALL;
+                    app_say_priority("CLEARED", 0, 1);
                 }
             }
             continue;
@@ -1886,10 +1913,12 @@ if (k == white_key_index(0u)) {
     if (BI_ON && !QUAD_ON) lit |= 1u << (cur_part ? B_OCTUP : B_OCTDN);
     plat_play_red(!QUAD_ON && BI_ON && cur_part);
     plat_glow(1);
-    const uint32_t key_leds = (btn & (1u << B_SAVE)) ? save_mode_key_leds() : 0u;
-    if ((ui.btn & (1u << B_SAVE)) && !(btn & (1u << B_SAVE)))
+    const uint32_t key_leds = (btn & (1u << B_SEQ)) ? seq_mode_key_leds() :
+                              (btn & (1u << B_SAVE)) ? save_mode_key_leds() : 0u;
+    if (((ui.btn & (1u << B_SAVE)) && !(btn & (1u << B_SAVE))) ||
+        ((ui.btn & (1u << B_SEQ)) && !(btn & (1u << B_SEQ))))
         ui.redraw = UX_ALL;
-    plat_leds(lit, key_leds);    
+    plat_leds(lit, key_leds);
     //plat_leds(lit, keys);
 }
 
@@ -2527,7 +2556,11 @@ void app_frame(void)
     }
     if (ui.msg_until && now >= ui.msg_until) {
         ui.msg_until = 0;
-        ui.redraw = UX_ALL;
+        ui.msg_priority = 0;
+        ui.msg[0][0] = 0;
+        ui.msg[1][0] = 0;
+        ui.msg[2][0] = 0;
+        ui.redraw |= UX_CELLS;
     }
     if (ui.redraw) {
         const uint32_t areas = ui.redraw;
