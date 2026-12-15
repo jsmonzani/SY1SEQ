@@ -416,9 +416,6 @@ static void ux_arp(void)
     ux_caption(text,(ui.status&2u) ? "HOLD ON" : "HOLD OFF");
 }
 
-#ifndef UX_RED
-#define UX_RED 0xF800u                   /* RGB565 red: the START marker (adapt if display.h has its own palette) */
-#endif
 
 /* SEQ:the position in the loop (a bar mark each bar while there are few), the notes left. Nothing
  * here walks the sequence: it all comes from the audio side's snapshot (sq_p_*). */
@@ -433,12 +430,17 @@ static void ux_seq(void)
     //text_cat(text, " / TRACK "); int_text((int32_t)track + 1, n); text_cat(text, n);
     // ux_center(8, 2, 224, &FONT_XS, text, UX_MUTED);
     //ux_center(8, 20, 224, &FONT_M, state, ui.seq_notice || sq_p_rec ? UX_AMBER : UX_TEXT);
-    cv_rect(0, 2, 240, 58, UX_RULE);      /* the drawing sits 2 px lower; the loop trait goes under it (y 60..61) */
+    /* markers (bars from 0): the loop [L.START, L.END) as a 2 px trait under the drawing, START as a red bar */
+    uint32_t ls, le, st;
+    seq_marks((uint32_t)bars, &ls, &le, &st);
+    cv_rect(0, 2, 240, 58, UX_BG);      /* the drawing sits 2 px lower; the loop trait goes under it (y 60..61) */
+    if (le > ls) // loop seletion
+        cv_rect((int32_t)(ls * 240u / (uint32_t)bars), 2, (int32_t)(le * 240u / (uint32_t)bars - ls * 240u / (uint32_t)bars), 58, UX_RULE);
     if (bars <= 32)
         for (i = 1; i < bars; i++) cv_rect( i * 240 / bars, 2, 1, 58, UX_MUTED);
     if (sq_p_run) {
         const int32_t x =  (int32_t)sq_p_pos * 239 / len;
-        cv_rect(0, 2, x , 58, sq_p_rec ? UX_AMBER : UX_TEXT);
+        cv_rect(0, 2, x , 58, sq_p_rec ? UX_AMBER : UX_CELLS);
         cv_rect(x, 2, 2, 58, UX_AMBER);
     }
 
@@ -449,12 +451,14 @@ static void ux_seq(void)
         cv_rect(x, y, xlen, 12, UX_MUTED);
     }
 
-    {   /* markers (bars from 0): the loop [L.START, L.END) as a 2 px trait under the drawing, START as a red bar */
-        uint32_t ls, le, st;
-        seq_marks((uint32_t)bars, &ls, &le, &st);
+    {   
         if (le > ls)
             cv_rect((int32_t)(ls * 240u / (uint32_t)bars), 60, (int32_t)(le * 240u / (uint32_t)bars - ls * 240u / (uint32_t)bars), 2, UX_TEXT);
-        cv_rect((int32_t)(st * 240u / (uint32_t)bars), 2, 2, 58, UX_RED);
+        //cv_rect((int32_t)(st * 240u / (uint32_t)bars), 2, 2, 58, UX_RED);
+        uint32_t x = (int32_t)(st * 240u / (uint32_t)bars);
+        for (i = -7u ; i <= 7; i++) { // triangle start/paste
+            cv_line(x, 60, x+i, 68, UX_TEXT);
+        }
     }
 
     {

@@ -1052,9 +1052,9 @@ static const char *cell_name(uint32_t id)
     if (id == X_SEQ) return "SEQ";
     if (id == X_SEQLEN) return "BARS";
     if (id == X_SEQSIG) return "METER";
-    if (id == X_SEQLS) return "L.START";
-    if (id == X_SEQLE) return "L.END";
-    if (id == X_SEQST) return "START";
+    if (id == X_SEQLS) return "START";
+    if (id == X_SEQLE) return "END";
+    if (id == X_SEQST) return "PASTE";
     if (id == X_QCH3) return "3 CH";
     if (id == X_QCH4) return "4 CH";
     if (QUAD_ON && (id == X_CHL || id == X_CHR)) return id == X_CHL ? "1 CH" : "2 CH";
