@@ -93,29 +93,29 @@ static void ux_filter(void)
     const int filter_focus = ui.ux_focus >= 0 &&
         PAGES[ui.page].rows[ui.row][ui.ux_focus] != S1P_AMP_GAIN;
     const uint16_t line = filter_focus ? UX_AMBER : UX_TEXT;
-    cv_line(12, 61, 227, 61, UX_RULE);
-    cv_line(cutoff, 14, cutoff, 61, UX_RULE);
+    cv_line2(12, 61, 227, 61, UX_RULE);
+    cv_line2(cutoff, 14, cutoff, 61, UX_RULE);
     if (cur.values[S1P_FILTER_FREQ] != saved_values[S1P_FILTER_FREQ]) {
         const int32_t old = 32 + saved_values[S1P_FILTER_FREQ] * 164 / 127;
         int32_t y;
         for (y = 15; y < 60; y += 5) cv_rect(old, y, 1, 2, UX_MUTED);
     }
     if (type == 2) {
-        cv_line(12, 59, cutoff - 15, 35, line);
-        cv_line(cutoff - 15, 35, cutoff, peak, line);
-        cv_line(cutoff, peak, cutoff + 12, 30, line);
-        cv_line(cutoff + 12, 30, 227, 30, line);
+        cv_line2(12, 59, cutoff - 15, 35, line);
+        cv_line2(cutoff - 15, 35, cutoff, peak, line);
+        cv_line2(cutoff, peak, cutoff + 12, 30, line);
+        cv_line2(cutoff + 12, 30, 227, 30, line);
     } else if (type == 3) {
-        cv_line(12, 59, cutoff - 16, 42, line);
-        cv_line(cutoff - 16, 42, cutoff, peak, line);
-        cv_line(cutoff, peak, cutoff + 16, 42, line);
-        cv_line(cutoff + 16, 42, 227, 59, line);
+        cv_line2(12, 59, cutoff - 16, 42, line);
+        cv_line2(cutoff - 16, 42, cutoff, peak, line);
+        cv_line2(cutoff, peak, cutoff + 16, 42, line);
+        cv_line2(cutoff + 16, 42, 227, 59, line);
     } else {
-        cv_line(12, 30, cutoff - 17, 30, line);
-        cv_line(cutoff - 17, 30, cutoff - 6, peak + 3, line);
-        cv_line(cutoff - 6, peak + 3, cutoff, peak, line);
-        cv_line(cutoff, peak, cutoff + 9, 39, line);
-        cv_line(cutoff + 9, 39, cutoff + (type == 0 ? 28 : 16), 59, line);
+        cv_line2(12, 30, cutoff - 17, 30, line);
+        cv_line2(cutoff - 17, 30, cutoff - 6, peak + 3, line);
+        cv_line2(cutoff - 6, peak + 3, cutoff, peak, line);
+        cv_line2(cutoff, peak, cutoff + 9, 39, line);
+        cv_line2(cutoff + 9, 39, cutoff + (type == 0 ? 28 : 16), 59, line);
     }
     cv_rect(cutoff - 2, peak - 2, 5, 5, line);
 
@@ -135,9 +135,9 @@ static void ux_envelope(int which)
     const int32_t sy = 60 - (int32_t)(sustain_level * 48.0f);
     const int32_t xs[5] = {12, a, d, r, 227};
     const int32_t ys[5] = {60, 12, sy, sy, 60};
-    const char *const labels[] = {"A", "D", "S", "R"};
+    //const char *const labels[] = {"A", "D", "S", "R"};
     int32_t i;
-    cv_line(12, 60, 227, 60, UX_RULE);
+    cv_line2(12, 60, 227, 60, UX_RULE);
     for (i = 1; i < 4; i++) {
         int32_t y;
         for (y = ys[i] + 5; y < 60; y += 5) cv_rect(xs[i], y, 1, 2, UX_RULE);
@@ -146,8 +146,8 @@ static void ux_envelope(int which)
         const uint32_t parameter = i == 0 ? attack : i == 1 ? decay : i == 2 ? sustain : release;
         const int selected = ui.ux_focus >= 0 && PAGES[ui.page].rows[ui.row][ui.ux_focus] == parameter;
         const uint16_t color = selected ? UX_AMBER : UX_TEXT;
-        cv_line(xs[i], ys[i], xs[i + 1], ys[i + 1], color);
-        cv_rect(xs[i + 1] - 2, ys[i + 1] - 2, 4, 4, color);
+        cv_line2(xs[i], ys[i], xs[i + 1], ys[i + 1], color);
+        cv_rect(xs[i + 1] - 3, ys[i + 1] - 3, 6, 6, color);
         //ux_center(i * 60, 64, 60, &FONT_XS, labels[i], selected ? UX_AMBER : UX_MUTED);
     }
     if (ux_live.active && ux_live.stage[which]) {
@@ -159,7 +159,7 @@ static void ux_envelope(int which)
         else if (stage == 2) x = level <= (int32_t)(sustain_level * 1024.0f) + 8 ? (d + r) / 2 :
             a + (d - a) * (1024 - level) / (1024 - (int32_t)(sustain_level * 1024.0f) + 1);
         else x = r + (227 - r) * (1024 - level) / 1024;
-        cv_rect(clamp(x,12,227)-2, y-2, 5, 5, UX_AMBER);
+        cv_rect(clamp(x,12,227)-3, y-3, 7, 7, UX_AMBER);
     }
 
 }
@@ -191,7 +191,7 @@ static void  ux_controls(void) // bottom knobs
         ux_center(x + 3, 40, 54, font, text, color);
         ux_center(x + 3, 66, 54, &FONT_T, id >= X_CPU && id <= X_RAW ? "READ ONLY" : unit, UX_MUTED);
     }
-    if (plat_ms() < ui.msg_until && ui.msg_priority > 0 && ui.msg[0][0] != '\0') {
+    if (plat_ms() < ui.msg_until && ui.msg_priority > 0 && ui.msg[0][0] != '\0') { // JSM app_say toast message
         uint32_t nlines = 0u, l;
         for (l = 0u; l < 3u; l++) {
             if (ui.msg[l][0] != '\0') nlines = l + 1u;
@@ -202,9 +202,24 @@ static void  ux_controls(void) // bottom knobs
         cv_rect(0, 0, 240, 80, UX_BG);
         cv_rect(0, 0, 240, 2, ui.msg_priority >= 2 ? UX_AMBER : UX_RULE);
         for (l = 0u; l < nlines; l++) {
-            const felucca_font_t *tfont = ux_display_width(&FONT_M, ui.msg[l]) <= 228 ? &FONT_M :
-                ux_display_width(&FONT_S, ui.msg[l]) <= 228 ? &FONT_S : &FONT_XS;
-            ux_center(6, top_y + (int32_t)l * step, 228, tfont, ui.msg[l], tcol);
+            const char first = ui.msg[l][0];
+            const int has_badge = (first == '#' || first == '~');
+            const char *txt = has_badge ? ui.msg[l] + 1 : ui.msg[l];
+            const int32_t line_y = top_y + (int32_t)l * step;
+            const int32_t avail_w = has_badge ? (228 - 16) : 228;
+            const felucca_font_t *tfont = ux_display_width(&FONT_M, txt) <= avail_w ? &FONT_M :
+                ux_display_width(&FONT_S, txt) <= avail_w ? &FONT_S : &FONT_XS;
+            int32_t text_x = 6;
+            char fitted[40];
+
+            if (has_badge) {
+                const uint16_t bcol = (first == '#') ? UX_GREY : UX_WHITE;
+                const int32_t box_y = line_y + (step - 12) / 2 - 2;
+                cv_rect(6, box_y, 12, 12, bcol);
+                text_x = 6 + 12 + 4;
+            }
+            ux_fit(fitted, sizeof fitted, txt, tfont, avail_w);
+            ux_display_text(text_x, line_y, tfont, fitted, tcol);
         }
     }
     cv_blit(0, 136 +24 /*JSM no status bar at the bottom, more room for me*/);
@@ -451,7 +466,7 @@ static void ux_seq(void)
     seq_marks((uint32_t)bars, &ls, &le, &st);
     cv_rect(0, 2, 240, 58, UX_BG);      /* the drawing sits 2 px lower; the loop trait goes under it (y 60..61) */
     if (le > ls) // loop seletion
-        cv_rect((int32_t)(ls * 240u / (uint32_t)bars), 2, (int32_t)(le * 240u / (uint32_t)bars - ls * 240u / (uint32_t)bars), 58, UX_RULE);
+        cv_rect((int32_t)(ls * 240u / (uint32_t)bars), 2, (int32_t)(le * 240u / (uint32_t)bars - ls * 240u / (uint32_t)bars), 58, UX_DARK_ALT);
     if (bars <= 32)
         for (i = 1; i < bars; i++) cv_rect( i * 240 / bars, 2, 1, 58, UX_MUTED);
     if (sq_p_run) {

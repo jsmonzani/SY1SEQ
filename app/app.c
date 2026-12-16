@@ -1052,9 +1052,9 @@ static const char *cell_name(uint32_t id)
     if (id == X_SEQ) return "SEQ";
     if (id == X_SEQLEN) return "BARS";
     if (id == X_SEQSIG) return "METER";
-    if (id == X_SEQLS) return "START";
-    if (id == X_SEQLE) return "END";
-    if (id == X_SEQST) return "PASTE";
+    if (id == X_SEQLS) return "FROM";
+    if (id == X_SEQLE) return "TO";
+    if (id == X_SEQST) return "POS";
     if (id == X_QCH3) return "3 CH";
     if (id == X_QCH4) return "4 CH";
     if (QUAD_ON && (id == X_CHL || id == X_CHR)) return id == X_CHL ? "1 CH" : "2 CH";
@@ -1096,7 +1096,7 @@ static int32_t cell_value(uint32_t id)
 void app_say_priority(const char *a, const char *b, uint8_t priority)
 {
     char t[96];
-    uint32_t line = 0u, col = 0u, i = 0u;
+    uint32_t line = 0u, col = 0u, i = 0u, nlines = 0u;
 
     t[0] = 0;
     if (a) text_cat(t, a);
@@ -1122,10 +1122,14 @@ void app_say_priority(const char *a, const char *b, uint8_t priority)
     for (line = line + (col > 0u || (i > 0u && t[i - 1u] == '\n') ? 1u : 0u); line < 3u; line++)
         ui.msg[line][0] = 0;
 
-    ui.msg_until = plat_ms() + 1300u;
+    for (i = 0u; i < 3u; i++) {
+        if (ui.msg[i][0] != '\0') nlines = i + 1u;
+    }
+    if (nlines == 0u) nlines = 1u;
+
+    ui.msg_until = plat_ms() + 1500u * nlines;
     ui.redraw |= UX_CELLS;
 }
-
 void app_say(const char *a, const char *b)
 {
     const uint8_t priority = a && (ux_equal(a, "CPU FULL") || ux_equal(a, "SAVE")) ? 2 :
@@ -1480,7 +1484,7 @@ static void save_pack(uint32_t pack_num)
 {
     const uint32_t base = pack_base_slot(pack_num);
     const uint32_t count = pack_part_count();
-    char msg[16] = "PACK 1 SAVED";
+    char msg[17] = "Parts saved in 1";
     uint8_t rec[BANK_REC];
 
     ev_push(EV_PANIC, 0, 0);
@@ -1499,7 +1503,7 @@ static void save_pack(uint32_t pack_num)
             (void)bank_write(base + p, 0);
         }
     }
-    msg[5] = (char)('0' + pack_num);
+    msg[15] = (char)('0' + pack_num);
     app_say_priority(msg, 0, 1);
 }
 
@@ -1507,7 +1511,7 @@ static void load_pack(uint32_t pack_num)
 {
     const uint32_t base = pack_base_slot(pack_num);
     const uint32_t count = pack_part_count();
-    char msg[17] = "PACK 1 LOADED";
+    char msg[17] = "Parts 1 loaded";
 
     if (!bank_used(base)) {
         app_say_priority("NOTHING TO LOAD", 0,1);
@@ -1519,7 +1523,7 @@ static void load_pack(uint32_t pack_num)
         bank_load(base + p, &pk);
         pack_apply_to_part(p, &pk);
     }
-    msg[5] = (char)('0' + pack_num);
+    msg[6] = (char)('0' + pack_num);
     app_say_priority(msg, 0, 1);
 }
 
@@ -1730,21 +1734,21 @@ static void input(void)
         ui.seq_used = 0;
     }
     /* SEQ as a modifier: at once on the SEQ page, after a long press elsewhere */
-    const uint32_t seq_mod = ((btn & (1u << B_SEQ)) != 0u) && (ui.page == PAGE_SEQ || plat_ms() - ui.seq_ms >= SEQ_LONG_MS);
+    const uint32_t seq_held = ((btn & (1u << B_SEQ)) != 0u) && (plat_ms() - ui.seq_ms >= SEQ_LONG_MS);
+    const uint32_t seq_mod = ((btn & (1u << B_SEQ)) != 0u) && (ui.page == PAGE_SEQ || seq_held);
     {
         const uint32_t w2 = white_key_index(2u); /* A */
 
-        if (seq_mod) {
+        if (seq_held) {
             if (!ui.seq_key_hint) {
                 ui.seq_key_hint = 1u;
-                app_say_priority("White: Quantize 1/8-16\nDelete\nBlack: Duplicate, Delete", 0, 1);
+                app_say_priority("~Quantize 1/8-16\n~Del while recording\n#Clone at POS, Delete sel", 0, 1);
             }
-        } else if (ui.seq_key_hint) {
+        } else if (!seq_mod && ui.seq_key_hint) {
             ui.seq_key_hint = 0u;
             seq_cmd(SQC_ERASE_STEP, (int32_t)seq_track());
             ui.redraw = UX_ALL;
         }
-
         /* only a short tap with no key changes page (or row); a long press or a SEQ + key action does not */
         if (!(btn & (1u << B_SEQ)) && (ui.btn & (1u << B_SEQ)) && !ui.seq_used && plat_ms() - ui.seq_ms < SEQ_LONG_MS) {
             if (ui.page == PAGE_SEQ)
@@ -1771,7 +1775,7 @@ static void input(void)
         if (seq_mod) {
             if ((keys & bit) && !(ui.keys & bit)) {
                 ui.seq_used = 1;
-if (k == white_key_index(0u)) {
+            if (k == white_key_index(0u)) {
                     seq_cmd(SQC_QUANT_8, (int32_t)seq_track());
                     ui.redraw = UX_ALL;
                     app_say_priority("QUANTIZE 1/8", 0, 1);
@@ -1853,7 +1857,7 @@ if (k == white_key_index(0u)) {
                 say_page();
             ui.redraw = UX_ALL;
         } else if (k == B_SAVE) {
-            app_say_priority("WH: SAVE, BK: LOAD", 0,1);
+            app_say_priority("~Save parts (x4)\n~Save single patch (x1)\n#Load parts (x4)", 0,1);
             ui.redraw = UX_ALL;
         }
         else if (k == B_PLAY)                /* the sequencer: start / stop */

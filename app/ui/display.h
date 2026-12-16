@@ -11,6 +11,10 @@
 #define UX_RED (UX_LCD ? RGB(145, 173, 73) : UX_GREEN ? RGB(8, 35, 14) : RGB(195, 43, 35))
 #define UX_AMBER (UX_LCD ? RGB(8, 24, 12) : UX_GREEN ? RGB(182, 255, 150) : RGB(255, 199, 100))
 #define UX_FOCUS (UX_LCD ? RGB(186, 211, 110) : UX_GREEN ? RGB(7, 35, 13) : RGB(51, 43, 29))
+// JSM
+#define UX_WHITE RGB(255, 255, 255)
+#define UX_GREY RGB(128, 128, 128)
+#define UX_DARK_ALT RGB(85, 74, 54)
 
 /* Seven rows per glyph, five bits per row. Lowercase displays as uppercase only;
  * patch bytes and screen-reader text retain their original spelling. */
@@ -113,3 +117,12 @@ static int32_t ux_display_text(int32_t x, int32_t y, const felucca_font_t *font,
     }
     return end;
 }
+
+/* JSM  a line `thick` px tall (the scope's trace: 2) */
+static void cv_line_t(int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint16_t c, int32_t thick)
+{
+    int32_t t;
+    for (t = 0; t < thick; t++)
+        cv_line(x0, y0 + t, x1, y1 + t, c);
+}
+static void cv_line2(int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint16_t c) {cv_line_t(x0, y0, x1, y1, c, 3);}
