@@ -21,10 +21,13 @@ static const char *const QUAD_NAME[NPARTS] = {"PART 1", "PART 2", "PART 3", "PAR
 static void quad_defaults(void)
 {
     set.quad_enabled = set.quad_layout = set.quad_focus = 0;
+    set.quad_layout = LAY_STEREO;
     set.quad_version = 1;
     for (uint32_t p = 0; p < NPARTS; p++) {
         set.quad_ch[p] = (uint8_t)(p + 1u);
         set.quad[p] = (quad_part_t){(uint16_t)p, 0, 3, 0, CAT_ALL};
+        set.quad[p].patch = (uint16_t)p;   /* index 0..3 = P01..P04 */
+        set.quad[p].voices = 3;
     }
 }
 

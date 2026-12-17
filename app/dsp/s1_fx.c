@@ -106,9 +106,10 @@ void s1_fx_reset(s1_synth *s)
     s->fx_hold_n = 0;
     s->fx_pos = 0.0f;
     s->fx_dir = 1.0f;
-    if (s->cfg.delay_buf)
+    // JSM no more delays
+    /*if (s->cfg.delay_buf)
         for (i = 0; i < 2u * s->cfg.delay_len; i++)
-            s->cfg.delay_buf[i] = 0;
+            s->cfg.delay_buf[i] = 0;*/
     if (s->cfg.chorus_buf)
         for (i = 0; i < 2u * s->cfg.chorus_len; i++)
             s->cfg.chorus_buf[i] = 0.0f;
@@ -202,9 +203,9 @@ void s1_fx_cook(s1_synth *s)
         onepole_set(&s->ck.eq_tone, s1_t_eq_tone_hz[P(EQ_TONE)], P(EQ_TONE) > 64, isr);
     }
 
-    /* ---- delay ---- */
+    /* ---- JSM NO MORE delay ---- */ 
     {
-        s1_delay_times(P(DELAY_TIME), P(DELAY_SPREAD), s->tempo, sr, s->cfg.delay_len,
+        /*s1_delay_times(P(DELAY_TIME), P(DELAY_SPREAD), s->tempo, sr, s->cfg.delay_len,
                        &s->ck.dly_tl, &s->ck.dly_tr);
         s->ck.dly_fb = (float)P(DELAY_FEEDBACK) / 127.0f;
         s->ck.dly_wet = s1_minf(1.0f, (float)P(DELAY_DRY_WET) / 64.5f);
@@ -212,7 +213,12 @@ void s1_fx_cook(s1_synth *s)
         if (P(DELAY_TONE) == 64)
             s->ck.dly_tone.bypass = 1;
         else
-            onepole_set(&s->ck.dly_tone, s1_t_delay_tone_hz[P(DELAY_TONE)], P(DELAY_TONE) > 64, isr);
+            onepole_set(&s->ck.dly_tone, s1_t_delay_tone_hz[P(DELAY_TONE)], P(DELAY_TONE) > 64, isr);*/
+        s->ck.dly_tl = s->ck.dly_tr = 0.0f;
+        s->ck.dly_fb = 0.0f;
+        s->ck.dly_wet = 0.0f;
+        s->ck.dly_dry = 1.0f;
+        s->ck.dly_tone.bypass = 1;    
     }
 
     /* ---- chorus: (m) delay = base x (1 + D sin), D = (100^(depth / 127) - 1) / 99, rate 2.94 Hz x
@@ -484,8 +490,9 @@ void s1_fx_process(s1_synth *s, float *l, float *r, int n)
         l[i] = onepole_run(&s->ck.eq_tone, 0, a);
         r[i] = onepole_run(&s->ck.eq_tone, 1, b);
     }
-    if (P(DELAY_ON) && s->cfg.delay_buf)
-        delay(s, l, r, n);
+    // JSM no more delay
+    /*if (P(DELAY_ON) && s->cfg.delay_buf)
+        delay(s, l, r, n);*/
     if (P(CHORUS_ON) && s->cfg.chorus_buf)
         chorus(s, l, r, n);
     else {   /* (m) its LFO runs while it is off too */

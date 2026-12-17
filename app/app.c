@@ -326,8 +326,10 @@ static void ux_restart(void)             /* audio interrupt: the live view follo
 static void events(void)                 /* audio interrupt */
 {
     uint32_t p;
+    a_layout = w_layout; // JSM
     for (p = 0; p < NPARTS; p++)
         if (patch_ready[p]) {
+            s1_all_notes_off(PART[p], 1);  /* no voice carries its old state into the new patch */
             s1_set_patch(PART[p], patch_next[p]);
             macro_patch(p, patch_next[p]);
             if (p == w_focus)
@@ -774,6 +776,7 @@ static void to_engine(void)
     for (i = 0; i < S1_NPARAMS; i++)
         patch_next[cur_part][i] = cur.values[i];
     ux_wanted_generation++;
+    __asm__ volatile("" ::: "memory");   /* the patch is fully written before it is published */
     patch_ready[cur_part] = 1;
 }
 
@@ -1004,9 +1007,7 @@ static uint32_t cell_at(uint32_t page, uint32_t row, uint32_t knob)
 {
     const uint32_t id = PAGES[page].rows[row][knob];
     if (page != PAGE_GLOBAL) return id;
-    if ((!MULTI_ON && (row == GLOBAL_CHANNELS || id == X_LAYOUT || id == X_PART)) ||
-        (id == X_LAYER && (!BI_ON || QUAD_ON)) ||
-        (!QUAD_ON && (id == X_QCH3 || id == X_QCH4))) return X_NONE;
+    if (id == X_LAYER) return X_NONE;
     return id;
 }
 
@@ -1032,7 +1033,7 @@ static void value_text(uint32_t id, int32_t v, char *t)
     case X_LAYOUT: s = LAYOUT[clamp(v, 0, 1)]; break;
     case X_LAYER: s = v ? "ON" : "OFF"; break;
     case X_SEQSIG: s = v ? "3/4" : "4/4"; break;
-    case X_PART: if (!QUAD_ON) s = BITIMBRAL_PARTS[clamp(v, 1, 2) - 1]; break;
+    case X_PART: break;
     case S1P_OSC1_SHAPE: s = OSC1[v & 3]; break;
     case S1P_OSC2_SHAPE: s = OSC2[clamp(v - 1, 0, 3)]; break;
     case S1P_SUB_SHAPE: s = SUB[v & 3]; break;
@@ -1070,7 +1071,7 @@ static const char *cell_name(uint32_t id)
     if (id == X_SEQST) return "POS";
     if (id == X_QCH3) return "3 CH";
     if (id == X_QCH4) return "4 CH";
-    if (QUAD_ON && (id == X_CHL || id == X_CHR)) return id == X_CHL ? "1 CH" : "2 CH";
+    if (id == X_CHL || id == X_CHR) return id == X_CHL ? "1 CH" : "2 CH";
     if (id == X_RANDOM) return "VARIATION";
     return id == X_TEMPO ? "TEMPO" : id == X_VOICES ? "POLY" : id == X_DRONE ? "DRONE" :
         id == X_CATEGORY ? "PATCH CAT" : id == X_DISPLAY ? "STYLE" : id == X_BI ? "MODE" : id == X_LAYOUT ? "ROUTING" : id == X_CHL ? "L CH" : id == X_CHR ? "R CH" : id < S1_NPARAMS ? PNAME[id] : "";
@@ -1090,10 +1091,10 @@ static int32_t cell_value(uint32_t id)
     if (id == X_SEQST) return sq_start;
     if (id == X_QCH3) return set.quad_ch[2];
     if (id == X_QCH4) return set.quad_ch[3];
-    if (id == X_BI) return MODE_VALUE;
-    if (id == X_LAYOUT) return QUAD_ON ? set.quad_layout : (int32_t)BI_AUDIO;
-    if (id == X_CHL) return QUAD_ON ? set.quad_ch[0] : (int32_t)CH_L;
-    if (id == X_CHR) return QUAD_ON ? set.quad_ch[1] : (int32_t)CH_R;
+    if (id == X_BI) return 2;
+    if (id == X_LAYOUT) return set.quad_layout;
+    if (id == X_CHL) return set.quad_ch[0];
+    if (id == X_CHR) return set.quad_ch[1];
     if (id == X_CPU) return (int32_t)shown_cpu;
     if (id == X_PEAK) return (int32_t)cpu_high;
     if (id == X_SHED) return (int32_t)cpu_sheds;
@@ -1149,7 +1150,7 @@ void app_say(const char *a, const char *b)
         a && (a[0] == 'L' || a[0] == 'R' || (a[0] >= '1' && a[0] <= '4')) && a[1] == ' ' ? 1 :
         a && (ux_equal(a, "SAVED") || ux_equal(a, "RECEIVED") || ux_equal(a, "REVERT") ||
               ux_equal(a, "ALL NOTES") || ux_equal(a, "BANK") || ux_equal(a, "PART L") || ux_equal(a, "PART R") ||
-              (QUAD_ON && ux_equal(a, QUAD_NAME[cur_part])) || ux_equal(a, "QUAD") ||
+              ux_equal(a, QUAD_NAME[cur_part]) || ux_equal(a, "QUAD") ||
               ux_equal(a, "BITIMBRAL") || ux_equal(a, "STANDARD") || ux_equal(a, "ROUTING")) ? 1 : 0;
 
     app_say_priority(a, b, priority);
@@ -1210,14 +1211,14 @@ static void speak(void)                  /* explicit WHERE: identity, subpage, v
 /* ---------------------------------------------------------- bitimbral --- */
 static void mode_push(void)              /* the render takes the mode at an event: every note stops there */
 {
-    w_bi = (uint8_t)(!QUAD_ON && BI_ON);
-    w_quad = (uint8_t)QUAD_ON;
-    w_layout = (uint8_t)(QUAD_ON ? set.quad_layout : BI_AUDIO);
-    w_layer = (uint8_t)(!QUAD_ON && BI_ON && BI_LAYER);
+    w_bi = 0;
+    w_quad = 1;
+    w_layout = (uint8_t)set.quad_layout;
+    w_layer = 0;
     for (uint32_t p = 0; p < NPARTS; p++) {
-        w_ch[p] = (uint8_t)(QUAD_ON ? set.quad_ch[p] - 1u : p == 0 ? CH_L - 1u : CH_R - 1u);
-        w_limit[p] = QUAD_ON ? set.quad[p].voices : p == cur_part ? set.voices : p < 2 ? set.voices_b : MAX_VOICES_DEFAULT;
-        w_drone[p] = QUAD_ON ? set.quad[p].drone : p == cur_part ? set.drone_replace : p < 2 ? set.drone_b : 0;
+        w_ch[p] = (uint8_t)(set.quad_ch[p] - 1u);
+        w_limit[p] = set.quad[p].voices;
+        w_drone[p] = set.quad[p].drone;
     }
     ev_push(EV_MODE, 0, 0);
     set_dirty = 1;
@@ -1228,13 +1229,7 @@ static void focus_set(uint32_t part)     /* the panel and the keys follow this p
 {
     const uint32_t page = ui.page, row = ui.row;
     if (part != cur_part) seq_cmd(SQC_CLOSE, 0);   /* another track: the held notes end here */
-    if (QUAD_ON) quad_focus(part);
-    else if (BI_ON && part != cur_part) {
-        part_swap();
-        set.bi = (uint8_t)((set.bi & ~8u) | (cur_part ? 8u : 0u));
-        set_dirty = 1;
-        //app_say(cur_part ? "PART R" : "PART L", cur.name);
-    }
+    quad_focus(part);
     if (page == PAGE_GLOBAL) {
         ui.page = page; ui.row = row; ui.redraw = UX_ALL;
     }
@@ -1243,24 +1238,9 @@ static void focus_set(uint32_t part)     /* the panel and the keys follow this p
     }
 }
 
-static void mode_set(int on)             /* Standard, Bitimbral or QUAD */
+static void mode_set(int on)             /* always QUAD: the other modes are ignored */
 {
-    on = clamp(on, 0, 2);
-    if (MODE_VALUE == on) return;
-    if (on == 2) {
-        quad_enter();
-        mode_push();
-        app_say("QUAD", "FOUR PARTS / CIRCUIT");
-        return;
-    }
-    const int from_quad = QUAD_ON;
-    if (from_quad) quad_leave();
-    if (!on && cur_part)
-        part_swap();                     /* standard plays part L */
-    set.bi = (uint8_t)((set.bi & ~9u) | (on ? 1u : 0u));
-    if (from_quad) queue_mode_patches();
-    mode_push();
-    app_say(on ? "BITIMBRAL" : "STANDARD", on ? LAYOUT[BI_AUDIO] : "OMNI MIDI");
+    (void)on;
 }
 
 /* The original settings and SysEx encode Stereo+Layer as DOUBLE. The reserved
@@ -1272,7 +1252,6 @@ static void bi_routing_set(uint8_t audio, uint8_t layer)
     set.bi = (uint8_t)((set.bi & ~6u) | legacy << 1);
     set.spare[1] = (uint8_t)(audio == LAY_SPLIT && layer);
     set_dirty = 1;
-    if (BI_ON && !QUAD_ON) mode_push();
     app_say("ROUTING", LAYOUT[audio]);
 }
 
@@ -1281,17 +1260,15 @@ static void quad_routing_set(uint8_t audio)
     if (audio == set.quad_layout) return;
     set.quad_layout = audio;
     set_dirty = 1;
-    if (QUAD_ON) mode_push();
+    //mode_push();
+    w_layout = audio;
+    ui.redraw = UX_ALL;
     app_say("ROUTING", audio == LAY_SPLIT ? "L 1+2 / R 3+4" : "STEREO");
 }
 
 static void layout_set(uint32_t legacy)    /* command 08 compatibility */
 {
-    if (QUAD_ON) {
-        if (legacy <= LAY_STEREO) quad_routing_set((uint8_t)legacy);
-    } else if (legacy < LAY_COUNT) {
-        bi_routing_set(legacy == LAY_SPLIT ? LAY_SPLIT : LAY_STEREO, legacy == LAY_DOUBLE);
-    }
+    if (legacy <= LAY_STEREO) quad_routing_set((uint8_t)legacy);
 }
 
 static void channel_set(int quad, uint32_t part, uint8_t channel)
@@ -1302,7 +1279,7 @@ static void channel_set(int quad, uint32_t part, uint8_t channel)
     *dst = channel;
     set_dirty = 1;
     ui.redraw = UX_ALL;
-    if ((quad && QUAD_ON) || (!quad && BI_ON && !QUAD_ON)) {
+    if (quad) {
         w_ch[part] = channel - 1u;
         want_program[part] = -1;
         ev_push_to(part, EV_CHANNEL, w_ch[part], 0);
@@ -1348,7 +1325,7 @@ static void cell_edit(uint32_t id, int32_t d)
         if (v == variations[cur_part].position) return;
         variation_select(v);
     } else if (id == X_VOICES) {
-        v = clamp((int32_t)set.voices + (d > 0 ? 1 : -1), 1, QUAD_ON ? (int32_t)(QUAD_CORE_VOICES - set.quad[cur_part ^ 2u].voices) : S1_MAX_VOICES);
+        v = clamp((int32_t)set.voices + (d > 0 ? 1 : -1), 1, (int32_t)(QUAD_CORE_VOICES - set.quad[cur_part ^ 2u].voices));
         if (v == (int32_t)set.voices)
             return;
         set.voices = (uint8_t)v;
@@ -1366,19 +1343,17 @@ static void cell_edit(uint32_t id, int32_t d)
         set_dirty = 1;
     } else if (id == X_BI) {
         const uint32_t page = ui.page, row = ui.row;
-        mode_set(clamp(MODE_VALUE + (d > 0 ? 1 : -1), 0, 2));
+        mode_set(d > 0 ? 2 : 1);
         ui.page = page; ui.row = row; ui.redraw = UX_ALL;
         return;
     } else if (id == X_LAYOUT) {
         const uint8_t output = d > 0 ? LAY_STEREO : LAY_SPLIT;
-        if (QUAD_ON) quad_routing_set(output);
-        else if (BI_ON) bi_routing_set(output, BI_LAYER);
+        quad_routing_set(output);
         return;
     } else if (id == X_LAYER) {
-        if (BI_ON && !QUAD_ON) bi_routing_set(BI_AUDIO, d > 0);
         return;
     } else if (id == X_PART) {
-        focus_set((uint32_t)clamp((int32_t)cur_part + (d > 0 ? 1 : -1), 0, QUAD_ON ? 3 : 1));
+        focus_set((uint32_t)clamp((int32_t)cur_part + (d > 0 ? 1 : -1), 0, 3));
         return;
     } else if (id == X_OCTAVE) {
         octave_step(d > 0 ? 1 : -1);
@@ -1388,11 +1363,10 @@ static void cell_edit(uint32_t id, int32_t d)
         if (v < 0)
             return;
     } else if (id == X_CHL || id == X_CHR || id == X_QCH3 || id == X_QCH4) {
-        if (!MULTI_ON || (!QUAD_ON && (id == X_QCH3 || id == X_QCH4))) return;
         const uint32_t part = id == X_CHL ? 0u : id == X_CHR ? 1u : id == X_QCH3 ? 2u : 3u;
         v = clamp(cell_value(id) + (d > 0 ? 1 : -1), 1, 16);
         if (v == cell_value(id)) return;
-        channel_set(QUAD_ON, part, (uint8_t)v);
+        channel_set(1, part, (uint8_t)v);
     } else if (id == X_CATEGORY) {
         /* in the browser's order: BASS .. ARP, DRUMS .. VOCAL, FX, OTHER */
         v = CAT_ORDER[clamp((int32_t)category_position(cur_category) + d, 1, CAT_LAST)];
@@ -1422,7 +1396,7 @@ static void cell_edit(uint32_t id, int32_t d)
         refresh_dirty();
         ev_push(EV_PARAM, id, v);
     }
-    if (QUAD_ON) quad_sync();
+    quad_sync();
     ux_value(id, v, t, &unit);
     if (unit[0]) { text_cat(t, " "); text_cat(t, unit); }
     if (ann_on()) app_say(ux_label(id), t);
@@ -1444,9 +1418,7 @@ static int pack_has_saved(uint32_t pack_num)
 
 static uint32_t pack_part_count(void)
 {
-    if (QUAD_ON) return NPARTS;
-    if (BI_ON) return 2u;
-    return 1u;
+    return NPARTS;
 }
 
 static const s1_patch *pack_part_patch(uint32_t p, uint8_t *out_cat)
@@ -1455,12 +1427,8 @@ static const s1_patch *pack_part_patch(uint32_t p, uint8_t *out_cat)
         if (out_cat) *out_cat = cur_category;
         return &cur;
     }
-    if (QUAD_ON) {
-        if (out_cat) *out_cat = set.quad[p].category;
-        return &quad_panel[p].cur;
-    }
-    if (out_cat) *out_cat = other.category;
-    return &other.cur;
+    if (out_cat) *out_cat = set.quad[p].category;
+    return &quad_panel[p].cur;
 }
 
 static void pack_apply_to_part(uint32_t p, const s1_patch *pk)
@@ -1474,21 +1442,14 @@ static void pack_apply_to_part(uint32_t p, const s1_patch *pk)
         ui.redraw = UX_ALL;
         return;
     }
-    if (QUAD_ON) {
-        quad_panel[p].cur = *pk;
-        quad_panel[p].dirty = 0;
-        for (i = 0; i < S1_NPARAMS; i++) quad_panel[p].saved_values[i] = pk->values[i];
-        for (i = 0; i < S1_NAME_LEN; i++) quad_panel[p].saved_name[i] = pk->name[i];
-        quad_panel[p].saved_category = quad_panel[p].category;
-    } else {
-        other.cur = *pk;
-        other.dirty = 0;
-        for (i = 0; i < S1_NPARAMS; i++) other.saved_values[i] = pk->values[i];
-        for (i = 0; i < S1_NAME_LEN; i++) other.saved_name[i] = pk->name[i];
-        other.saved_category = other.category;
-    }
+    quad_panel[p].cur = *pk;
+    quad_panel[p].dirty = 0;
+    for (i = 0; i < S1_NPARAMS; i++) quad_panel[p].saved_values[i] = pk->values[i];
+    for (i = 0; i < S1_NAME_LEN; i++) quad_panel[p].saved_name[i] = pk->name[i];
+    quad_panel[p].saved_category = quad_panel[p].category;
     patch_ready[p] = 0;
     for (i = 0; i < S1_NPARAMS; i++) patch_next[p][i] = pk->values[i];
+    __asm__ volatile("" ::: "memory");
     patch_ready[p] = 1;
     ui.redraw = UX_ALL;
 }
@@ -1642,7 +1603,7 @@ static void save_patch(void)
     cur_index = NFACT + (uint32_t)slot;
     if (!category_matches(cur_index)) set.category = CAT_USER;
     patch_reference();
-    *(QUAD_ON ? &set.quad[cur_part].patch : cur_part ? &set.patch_b : &set.patch) = (uint16_t)cur_index;
+    set.quad[cur_part].patch = (uint16_t)cur_index;
     settings_save();
     set_dirty = 0;
     app_say("SAVED", cur.name);
@@ -1662,7 +1623,7 @@ static void octave_step(int32_t d)
     app_say("OCTAVE", t);
 }
 
-static uint32_t seq_track(void) { return MULTI_ON ? cur_part : 0u; }   /* the track the panel is on */
+static uint32_t seq_track(void) { return cur_part; }   /* the track the panel is on */
 #define SEQ_LONG_MS 500u                 /* SEQ held this long: no page change, the SEQ + key functions instead */
 
 static void input(void)
@@ -1720,11 +1681,6 @@ static void input(void)
             ui.oct_ms = plat_ms();
             ui.oct_used = 0;
             ui.oct_step = 0;
-            if (!MULTI_ON) {
-                const int8_t before = set.octave;
-                octave_step(oct & (1u << B_OCTDN) ? -1 : 1);
-                ui.oct_step = (int8_t)(set.octave - before);
-            }
         }
         if (oct == both && was != both && ui.oct_used != 2u) {
             if (ui.oct_step) {           /* the first of the two had moved the octave */
@@ -1732,14 +1688,14 @@ static void input(void)
                 ui.oct_step = 0;
             }
             ui.oct_used = 2;
-            mode_set(QUAD_ON ? 0 : !BI_ON);
+            mode_set(0);
         }
-        if (MULTI_ON && oct && oct != both && !ui.oct_used && plat_ms() - ui.oct_ms >= 500u) {
+        if (oct && oct != both && !ui.oct_used && plat_ms() - ui.oct_ms >= 500u) {
             ui.oct_used = 1;
             octave_step(oct & (1u << B_OCTDN) ? -1 : 1);
         }
-        if (!oct && was && was != both && !ui.oct_used && MULTI_ON)
-            focus_set(QUAD_ON ? (cur_part + (was & (1u << B_OCTUP) ? 1u : 3u)) % NPARTS : was & (1u << B_OCTUP) ? 1u : 0u);
+        if (!oct && was && was != both && !ui.oct_used)
+            focus_set((cur_part + (was & (1u << B_OCTUP) ? 1u : 3u)) % NPARTS);
     }
 
     if ((btn & (1u << B_SEQ)) && !(ui.btn & (1u << B_SEQ))) {
@@ -1839,9 +1795,9 @@ static void input(void)
         }
         if ((keys & bit) && !(ui.keys & bit)) {
             const uint32_t note = (uint32_t)clamp(53 + (int32_t)k + 12 * set.octave, 0, 127), v = 80 + (touch_vel(k) >> 2 ); /*JSM less velocity v = touch_vel(k);*/
-            const uint32_t parts = !QUAD_ON && BI_ON && BI_LAYER ? 3u : 1u << cur_part;
+            const uint32_t parts = 1u << cur_part;
             ui.held_note[k] = (uint8_t)note;
-            ui.held_ch[k] = QUAD_ON ? set.quad_ch[cur_part] - 1u : 0u;
+            ui.held_ch[k] = set.quad_ch[cur_part] - 1u;
             ui.held_part[k] = (uint8_t)parts;
             for (uint32_t p = 0; p < NPARTS; p++) if (parts & (1u << p)) ev_push_to(p, EV_NOTE_ON, note, (int32_t)(v ? v : 1u));
             plat_midi_send(0x09u | (0x90u | (uint32_t)ui.held_ch[k]) << 8 | note << 16 | v << 24, TO_USB | TO_BLE);
@@ -1927,8 +1883,7 @@ static void input(void)
         lit |= 1u << B_SAVE;
     if (sq_p_run) lit |= 1u << B_PLAY;
     if (sq_p_rec) lit |= 1u << B_REC;
-    if (BI_ON && !QUAD_ON) lit |= 1u << (cur_part ? B_OCTUP : B_OCTDN);
-    plat_play_red(!QUAD_ON && BI_ON && cur_part);
+    plat_play_red(0);
     plat_glow(1);
     const uint32_t key_leds = (btn & (1u << B_SEQ)) ? seq_mode_key_leds() :
                               (btn & (1u << B_SAVE)) ? save_mode_key_leds() : 0u;
@@ -2128,40 +2083,37 @@ int app_sysex(const uint8_t *p, uint32_t n)   /* main loop: the bytes between F0
             mode_set((int)p[5]);
         if (p[6] < LAY_COUNT) layout_set(p[6]);
         {
-            const uint32_t l = QUAD_ON ? (cur_part == 0 ? cur_index : quad_panel[0].index) : cur_part ? other.index : cur_index;
-            const uint32_t r = QUAD_ON ? (cur_part == 1 ? cur_index : quad_panel[1].index) : cur_part ? cur_index : other.index;
+            const uint32_t l = cur_part == 0 ? cur_index : quad_panel[0].index;
+            const uint32_t r = cur_part == 1 ? cur_index : quad_panel[1].index;
             const uint32_t sl = user_index(l) ? l - NFACT + 1u : 0u, sr = user_index(r) ? r - NFACT + 1u : 0u;
-            d[0] = (uint8_t)MODE_VALUE;
-            d[1] = (uint8_t)(QUAD_ON ? set.quad_layout : BI_LAYOUT);
+            d[0] = 2;
+            d[1] = (uint8_t)set.quad_layout;
             d[2] = cur_part;
-            d[3] = (uint8_t)(QUAD_ON ? set.quad_ch[0] - 1u : CH_L - 1u);     /* the parts' channels, 0 .. 15 */
-            d[4] = (uint8_t)(QUAD_ON ? set.quad_ch[1] - 1u : CH_R - 1u);
+            d[3] = (uint8_t)(set.quad_ch[0] - 1u);     /* the parts' channels, 0 .. 15 */
+            d[4] = (uint8_t)(set.quad_ch[1] - 1u);
             d[5] = (uint8_t)(sl & 0x7Fu);    /* the user slot each part plays, 1 .. 1024 (0: a built-in or factory one) */
             d[6] = (uint8_t)(sl >> 7);
             d[7] = (uint8_t)(sr & 0x7Fu);
             d[8] = (uint8_t)(sr >> 7);
-            if (QUAD_ON) {
-                d[9] = set.quad_ch[2] - 1u; d[10] = set.quad_ch[3] - 1u;
-                for (uint32_t part = 2; part < NPARTS; part++) {
-                    const uint32_t index = cur_part == part ? cur_index : quad_panel[part].index;
-                    const uint32_t slot = user_index(index) ? index - NFACT + 1u : 0;
-                    d[11u + (part - 2u) * 2u] = slot & 127u;
-                    d[12u + (part - 2u) * 2u] = slot >> 7;
-                }
+            d[9] = set.quad_ch[2] - 1u; d[10] = set.quad_ch[3] - 1u;
+            for (uint32_t part = 2; part < NPARTS; part++) {
+                const uint32_t index = cur_part == part ? cur_index : quad_panel[part].index;
+                const uint32_t slot = user_index(index) ? index - NFACT + 1u : 0;
+                d[11u + (part - 2u) * 2u] = slot & 127u;
+                d[12u + (part - 2u) * 2u] = slot >> 7;
             }
-            sysex_reply(0x48, d, QUAD_ON ? 15 : 9);
+            sysex_reply(0x48, d, 15);
         }
         return 1;
     } else if (p[4] == 0x09u && n >= 8u) {   /* part p[5] (0 L, 1 R) plays a user slot, as a program change would,
                                               * but any of the 1,024 */
         const uint32_t part = p[5], slot = p[6] | (uint32_t)p[7] << 7;
         uint32_t status = 1;
-        if (part < (QUAD_ON ? NPARTS : 2u) && slot < BANK_SLOTS && bank_used(slot)) {
+        if (part < NPARTS && slot < BANK_SLOTS && bank_used(slot)) {
             if (part == cur_part) {
                 patch_select(NFACT + slot);
                 say_patch();
-            } else if (QUAD_ON) quad_select(part, NFACT + slot);
-            else other_select(NFACT + slot);
+            } else quad_select(part, NFACT + slot);
             status = 0;
         }
         d[0] = (uint8_t)part;
@@ -2171,7 +2123,7 @@ int app_sysex(const uint8_t *p, uint32_t n)   /* main loop: the bytes between F0
         sysex_reply(0x49, d, 4);
     } else if (p[4] == 0x0Au && n >= 11u) { /* QUAD settings; 7F leaves each field unchanged */
         if (p[5] < NPARTS) {
-            if (QUAD_ON) quad_focus(p[5]); else { set.quad_focus = p[5]; set_dirty = 1; }
+            quad_focus(p[5]);
         }
         if (p[6] < 2u) quad_routing_set(p[6]);
         for (uint32_t part = 0; part < NPARTS; part++)
@@ -2340,10 +2292,10 @@ void app_init(void)
     }
     for (uint32_t p = 0; p < 2u; p++) if (set.quad[p].voices + set.quad[p + 2].voices > QUAD_CORE_VOICES)
         set.quad[p].voices = set.quad[p + 2].voices = 3;
-    if (set.quad_layout > 1) set.quad_layout = LAY_SPLIT;
+    //if (set.quad_layout > 1) set.quad_layout = LAY_SPLIT;
+    set.quad_layout = LAY_STEREO;   /* toujours stéréo au démarrage, même si SPLIT a été sauvegardé */
     if (set.quad_focus > 3) set.quad_focus = 0;
-    const int restore_quad = set.quad_enabled == 1u;
-    set.quad_enabled = 0;
+    set.quad_enabled = 0;                /* legacy patches load into their own fields, not over the quad parts */
     quad_initialized = 0;
     w_quad = a_quad = 0;
     set.spare[1] = (uint8_t)(loaded >= (int)sizeof set && BI_LAYOUT == LAY_SPLIT && set.spare[1] == 1u);
@@ -2410,7 +2362,8 @@ void app_init(void)
         if (on_r)
             part_swap();
     }
-    if (restore_quad) { quad_enter(); mode_push(); }
+    quad_enter();                        /* always: initialises the four parts */
+    mode_push();
     set_dirty = 0;
 }
 
@@ -2436,7 +2389,7 @@ void app_frame(void)
     const int was_moving = ux_motion();
     if (ux_read_live()) {
         if (was_moving || ux_motion()) ui.redraw |= UX_GRAPH;
-        const uint32_t voices = QUAD_ON ? all_voices() : ux_live.voices;
+        const uint32_t voices = all_voices();
         if (shown_voices != voices) {
             shown_voices = voices;
             ui.redraw |= UX_FOOT;
@@ -2458,11 +2411,11 @@ void app_frame(void)
         const uint32_t seen = macro_seen;
         if (seen != macro_shown) {
             const uint32_t p = seen >> 3 & 3u, m = seen & 7u, id = MACRO[m][0].id;
-            const int32_t *const base = p == cur_part ? cur.values : QUAD_ON ? quad_panel[p].cur.values : other.cur.values;
+            const int32_t *const base = p == cur_part ? cur.values : quad_panel[p].cur.values;
             char a[24], b[32];
             const char *unit;
             macro_shown = seen;
-            a[0] = 0; text_cat(a, QUAD_ON ? QUAD_LABEL[p] : p ? "R " : "L "); text_cat(a, MACRO_NAME[m]);
+            a[0] = 0; text_cat(a, QUAD_LABEL[p]); text_cat(a, MACRO_NAME[m]);
             b[0] = 0; text_cat(b, ux_label(id)); text_cat(b, " ");
             {
                 char *end = b;
@@ -2475,7 +2428,7 @@ void app_frame(void)
     }
     {                                        /* a program change: the list's patch of that number, if there is one */
         uint32_t p;
-        for (p = 0; p < (QUAD_ON ? NPARTS : 2u); p++)
+        for (p = 0; p < NPARTS; p++)
             if (want_program[p] >= 0) {
                 const uint32_t i = (uint32_t)want_program[p];
                 want_program[p] = -1;
@@ -2485,11 +2438,11 @@ void app_frame(void)
                     patch_select(i);
                     say_patch();
                 } else
-                    if (QUAD_ON) quad_select(p, i); else other_select(i);
+                    quad_select(p, i);
             }
     }
-    if (QUAD_ON) quad_sync();
-    if (shed && QUAD_ON) {
+    quad_sync();
+    if (shed) {
         quad_shed();
         shed = 0; sheds++; cpu_sheds++;
     }
@@ -2601,11 +2554,11 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "voicesb")) *got = s1_active_voices(&synth_b);
     else if (!strcmp(what, "voicesc")) *got = s1_active_voices(&synth_c);
     else if (!strcmp(what, "voicesd")) *got = s1_active_voices(&synth_d);
-    else if (!strcmp(what, "mode")) *got = MODE_VALUE;
+    else if (!strcmp(what, "mode")) *got = 2;
     else if (!strncmp(what, "qch", 3) && what[3] >= '1' && what[3] <= '4' && !what[4])
         *got = set.quad_ch[what[3] - '1'];
-    else if (!strcmp(what, "layout")) *got = QUAD_ON ? set.quad_layout : (int)BI_AUDIO;
-    else if (!strcmp(what, "layer")) *got = !QUAD_ON && BI_ON && BI_LAYER;
+    else if (!strcmp(what, "layout")) *got = set.quad_layout;
+    else if (!strcmp(what, "layer")) *got = 0;
     else if (!strcmp(what, "part")) *got = cur_part;
     else if (!strcmp(what, "patchb")) *got = (int)(cur_part ? set.patch : set.patch_b);
     else if (!strcmp(what, "arpstep")) *got = PART[cur_part]->arp_step;
@@ -2651,3 +2604,4 @@ int app_expect(const char *what, int *got)
     return 1;
 }
 #endif
+//THE END
