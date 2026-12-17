@@ -1742,7 +1742,7 @@ static void input(void)
         if (seq_held) {
             if (!ui.seq_key_hint) {
                 ui.seq_key_hint = 1u;
-                app_say_priority("~Quantize 1/8-16\n~Del while recording\n#Clone at POS, Delete sel", 0, 1);
+                app_say_priority("~Quantize 1/8-16\n~Del while recording\n#Clone at POS, Del sel", 0, 1);
             }
         } else if (!seq_mod && ui.seq_key_hint) {
             ui.seq_key_hint = 0u;

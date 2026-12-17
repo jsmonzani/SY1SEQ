@@ -11,7 +11,7 @@ enum { ST_IDLE, ST_ATTACK, ST_DECAY, ST_RELEASE };
 static float lim_tab[258];        /* the filters' output limiter, gain per follower level (x 32) */
 static float ladder_log2[128];    /* log2 of the ladder's cutoff per knob */
 static uint8_t tabs_ready;
-
+float global_tuning = 0.0f; // JSM
 static void tables_init(void)
 {
     int i;
@@ -887,7 +887,7 @@ static void voice_chunk(s1_synth *s, s1_voice *v, float *L, float *R, int n)
     ae = env_step(&v->aenv, &s->ck.amp, 0.0f, ENV_AIM);
 
     /* ---- pitch ---- */
-    base = v->glide + s->ck.base_off + v->uni_semis + s->bend_semis + s->lfo_pitch_all;
+    base = v->glide + s->ck.base_off + v->uni_semis + s->bend_semis + s->lfo_pitch_all + global_tuning; // JSM
     n2 = (p[S1P_OSC2_KBD_TRACK] ? base : 57.0f + s->ck.tune + s->bend_semis + s->lfo_pitch_all) + s->ck.osc2_off +
          s->lfo_pitch2;
     if (mod_on && mod_dest == 0)   /* (m) mod env on osc2's pitch: +-60 semitones */

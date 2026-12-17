@@ -14,6 +14,8 @@
 #define S1_CHUNK 16          /* control rate: envelopes, LFOs, pitch and cutoff move every 16 frames */
 #define S1_DETUNE_OSCS 8
 
+extern float global_tuning;
+
 typedef struct {
     float sample_rate;       /* 44100 on the FM-1 */
     int max_voices;          /* 1 .. S1_MAX_VOICES: the CPU's limit, under the patch's polyphony */
