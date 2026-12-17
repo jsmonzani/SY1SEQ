@@ -191,3 +191,16 @@ static void reverb_tone(float brightness01) /* Optional helper: 0.0f = very dark
 {
     pl_damp_coeff = 0.16f + 0.34f * fm_clampf(brightness01, 0.0f, 1.0f);
 }
+static float reverb_get_size(void) /* Returns v01 in [0..1] from pl_decay */
+{
+    /* pl_decay = 0.45f + 0.50f * v01  =>  v01 = (pl_decay - 0.45f) / 0.50f */
+    float v01 = (pl_decay - 0.45f) / 0.50f;
+    return fm_clampf(v01, 0.0f, 1.0f);
+}
+
+static float reverb_get_tone(void) /* Reurns brightness01 in [0..1] from pl_damp_coeff */
+{
+    /* pl_damp_coeff = 0.16f + 0.34f * brightness01  =>  brightness01 = (pl_damp_coeff - 0.16f) / 0.34f */
+    float brightness01 = (pl_damp_coeff - 0.16f) / 0.34f;
+    return fm_clampf(brightness01, 0.0f, 1.0f);
+}

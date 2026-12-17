@@ -498,7 +498,7 @@ static void render_span(int32_t *lr, uint32_t m, float step)
             }
 
         }
-        /* Reverb globale alimentée uniquement par le canal gauche l */
+        /* Reverb globale */
         {
             const float rev_mix = 0.50f; /* niveau wet de test (0.0f à 1.0f) */
             float rev_l = 0.0f;
