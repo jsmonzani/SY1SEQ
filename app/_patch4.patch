@@ -1,0 +1,106 @@
+--- a/app.c
++++ b/app.c
+@@ -144,6 +144,7 @@
+ static uint64_t clk_t0, clk_last;
+ static uint8_t clk_live;                 /* clocks are coming in: the arpeggiators step on them */
+ static volatile float ux_vu_l, ux_vu_r; // JSM vu-meter values
++static volatile uint8_t rev_vol = 64;    /* volume global de la reverb, 0..127 */
+ 
+ 
+ static uint8_t cur_part;                 /* the part the panel is on: 0 L, 1 R (always L in standard mode) */
+@@ -183,9 +184,9 @@
+     {{S1P_FILTER_FREQ, 64}, {255, 0}},                   /* FILTER FREQ  cutoff */
+     {{S1P_FILTER_RES, 64}, {255, 0}},                    /* RESONANCE */
+     {{S1P_LFO1_DEPTH, 64}, {255, 0}},                    /* MODULATION   LFO 1's depth (switched on above the middle) */
+-    {{S1P_DELAY_DRY_WET, 64}, {255, 0}},                 /* FX           the delay's level (switched on above the middle) */
++    {{S1P_DELAY_DRY_WET, 64}, {255, 0}},                 /* FX           l'envoi du synthé dans la reverb */
+ };
+-static const uint8_t MACRO_ON[NMACRO] = {255, 255, 255, 255, 255, 255, S1P_LFO1_ON, S1P_DELAY_ON};
++static const uint8_t MACRO_ON[NMACRO] = {255, 255, 255, 255, 255, 255, S1P_LFO1_ON, 255};
+ static struct {
+     int32_t base[S1_NPARAMS];            /* the patch with the panel's edits: what the knobs add to */
+     float pos[NMACRO];                   /* where each knob is now, gliding to target */
+@@ -484,6 +485,12 @@
+         } else
+             dual_jobs++;
+     }
++    /* envoi reverb de chaque synthé, 0..1, relu à chaque bloc après le rendu */
++    const uint32_t nparts = audio_parts();
++    for (uint32_t p = 0; p < nparts; p++)
++        PART[p]->ck.dly_wet = (float)(s1_get_param(PART[p], S1P_DELAY_DRY_WET) - s1_param_min[S1P_DELAY_DRY_WET])
++            / (float)(s1_param_max[S1P_DELAY_DRY_WET] - s1_param_min[S1P_DELAY_DRY_WET]);
++    const float rev_mix = (float)rev_vol * (1.0f / 127.0f);
+     for (i = 0; i < m; i++) {
+         /* SPLIT: L on the left only, R on the right only, each part summed to mono; else both in stereo */
+         float l = !two ? buf_l[i] : a_layout == LAY_SPLIT ? 0.5f * (buf_l[i] + buf_r[i]) : buf_l[i] + buf2_l[i];
+@@ -498,12 +505,14 @@
+             }
+ 
+         }
+-        /* Reverb globale */
++        /* Reverb commune, alimentée par le send de chaque synthé */
+         {
+-            const float rev_mix = 0.50f; /* niveau wet de test (0.0f à 1.0f) */
++            float rev_in = 0.0f;
+             float rev_l = 0.0f;
+             float rev_r = 0.0f;
+-            reverb(0.5f * (l + r), &rev_l, &rev_r);
++            for (uint32_t p = 0; p < nparts; p++)
++                rev_in += 0.5f * (PART_L[p][i] + PART_R[p][i]) * PART[p]->ck.dly_wet;
++            reverb(rev_in, &rev_l, &rev_r);
+             l += rev_l * rev_mix;
+             r += rev_r * rev_mix;
+         }
+@@ -920,7 +929,7 @@
+ }
+ 
+ /* ------------------------------------------------------------------ pages --- */
+-enum { X_TEMPO = 100, X_VOICES, X_DRONE, X_CATEGORY, X_CPU, X_PEAK, X_SHED, X_RAW, X_DISPLAY, X_BI, X_LAYOUT, X_CHL, X_CHR, X_RANDOM, X_PART, X_LAYER, X_QCH3, X_QCH4, X_OCTAVE, X_SEQ, X_SEQLEN, X_SEQSIG, X_SEQLS, X_SEQLE, X_SEQST, X_NONE = 255 };
++enum { X_TEMPO = 100, X_VOICES, X_DRONE, X_CATEGORY, X_CPU, X_PEAK, X_SHED, X_RAW, X_DISPLAY, X_BI, X_LAYOUT, X_CHL, X_CHR, X_RANDOM, X_PART, X_LAYER, X_QCH3, X_QCH4, X_OCTAVE, X_SEQ, X_SEQLEN, X_SEQSIG, X_SEQLS, X_SEQLE, X_SEQST, X_RVSIZE, X_RVTONE, X_RVVOL, X_NONE = 255 };
+ 
+ static const char *const PNAME[S1_NPARAMS] = {
+     "OSC1", "OSC2", "PITCH", "FINE", "TRACK", "MIX", "SYNC", "RING", "PW", "SHIFT",
+@@ -968,8 +977,7 @@
+     {S1P_EFFECT_ON, S1P_EFFECT_TYPE, S1P_EFFECT_CTRL1, S1P_EFFECT_CTRL2},
+     {S1P_EFFECT_LEVEL, S1P_EQ_TONE, X_NONE, X_NONE},
+     {S1P_EQ_FREQ, S1P_EQ_LEVEL, S1P_EQ_Q, X_NONE},
+-    {S1P_DELAY_ON, S1P_DELAY_TYPE, S1P_DELAY_TIME, S1P_DELAY_FEEDBACK},
+-    {S1P_DELAY_DRY_WET, S1P_DELAY_SPREAD, S1P_DELAY_TONE, X_NONE},
++    {S1P_DELAY_DRY_WET, X_RVSIZE, X_RVTONE, X_RVVOL},    /* REVERB : K0 send du synthé, puis réglages communs */
+     {S1P_CHORUS_ON, S1P_CHORUS_TYPE, S1P_CHORUS_TIME, S1P_CHORUS_DEPTH},
+     {S1P_CHORUS_RATE, S1P_CHORUS_FEEDBACK, S1P_CHORUS_LEVEL, X_NONE}};
+ static const uint8_t R_ARP[][4] = {
+@@ -1061,6 +1069,10 @@
+ static const char *cell_name(uint32_t id)
+ {
+     if (id == X_PART) return "PART";
++    if (id == S1P_DELAY_DRY_WET) return "SEND";
++    if (id == X_RVSIZE) return "SIZE";
++    if (id == X_RVTONE) return "TONE";
++    if (id == X_RVVOL) return "VOL";
+     if (id == X_LAYER) return "LAYER";
+     if (id == X_OCTAVE) return "OCTAVE";
+     if (id == X_SEQ) return "SEQ";
+@@ -1081,6 +1093,9 @@
+     if (id == X_RANDOM) return variations[cur_part].position;
+     if (id == X_DISPLAY) return set.display;
+     if (id == X_PART) return cur_part + 1;
++    if (id == X_RVSIZE) return (int32_t)(reverb_get_size() * 127.0f + 0.5f);
++    if (id == X_RVTONE) return (int32_t)(reverb_get_tone() * 127.0f + 0.5f);
++    if (id == X_RVVOL) return rev_vol;
+     if (id == X_LAYER) return BI_LAYER;
+     if (id == X_OCTAVE) return set.octave;
+     if (id == X_SEQ) return seq_ui_sel;
+@@ -1367,6 +1382,12 @@
+         v = clamp(cell_value(id) + (d > 0 ? 1 : -1), 1, 16);
+         if (v == cell_value(id)) return;
+         channel_set(1, part, (uint8_t)v);
++    } else if (id == X_RVSIZE || id == X_RVTONE || id == X_RVVOL) {
++        v = clamp(cell_value(id) + d, 0, 127);
++        if (v == cell_value(id)) return;
++        if (id == X_RVSIZE) reverb_size((float)v * (1.0f / 127.0f));
++        else if (id == X_RVTONE) reverb_tone((float)v * (1.0f / 127.0f));
++        else rev_vol = (uint8_t)v;
+     } else if (id == X_CATEGORY) {
+         /* in the browser's order: BASS .. ARP, DRUMS .. VOCAL, FX, OTHER */
+         v = CAT_ORDER[clamp((int32_t)category_position(cur_category) + d, 1, CAT_LAST)];

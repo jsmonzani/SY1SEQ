@@ -1,3 +1,4 @@
+// Application au moteur de reverb : seq_cur.reverb_size et seq_cur.reverb_tone sont maintenant stockés dans la séquence ; il faudra simplement les pousser vers ton traitement de reverb au chargement (seq_load) et lorsque l'utilisateur modifie ces paramètres (en marquant sq_dirty[sq.active] = 1
 /* The free-flow sequencer: 4 sequences of up to 128 bars, 4 tracks (one per part) sharing each sequence's note pool.
  * Part of the unity build (included by app.c, after ev_push_to).
  *
@@ -13,7 +14,7 @@
 #pragma once
 
 #define NSEQ 4u
-#define SEQSIZE 478u                     /* 478 * 8 + 8 bytes of header = 3832 <= ST_PAYLOAD_MAX (3840) */
+#define SEQSIZE 470u                     /* 470 * 8 + 18 bytes of header/tail = 3778 <= ST_PAYLOAD_MAX (3840) */
 #define SEQ_MAX_BARS 255u
 #define SEQ_MAGIC 0x53513031u            /* "SQ01" */
 #define SEQ_DIV 110250u                  /* frames * bpm per tick: 44100 * 60 / 24 */
@@ -36,6 +37,9 @@ typedef struct {
     uint8_t sig3;       /* 0: 4/4 (96 ticks a bar), 1: 3/4 (72) */
     seqnote_t note[SEQSIZE];
     uint16_t bpm;       /* appended at end for backward compatibility (30 .. 300) */
+    float reverb_size;  /* 0.0 .. 1.0 (default 0.75) */
+    float reverb_tone;  /* 0.0 .. 1.0 (default 0.5) */
+    float reverb_volume;/* 0.0 .. 1.0 (default 0.5) */
 } seq_t;
 _Static_assert(sizeof(seq_t) <= 3840u, "seq_t exceeds ST_PAYLOAD_MAX");
 _Static_assert(SEQ_MAX_BARS * 96u <= 65535u, "a sequence's ticks must fit seqnote_t.time");
@@ -811,7 +815,10 @@ static int seq_any_dirty(void)
             return 1;
     return 0;
 }
-
+static int seq_valid_reverb_param(float v)
+{
+    return isfinite(v) && v >= 0.0f && v <= 1.0f;
+}
 static void seq_defaults(seq_t *s)
 {
     uint32_t i;
@@ -820,6 +827,9 @@ static void seq_defaults(seq_t *s)
     s->bars = 8;
     s->sig3 = 0;
     s->bpm = (set.tempo >= 30u && set.tempo <= 300u) ? set.tempo : 120u;
+    s->reverb_size = 0.75f;
+    s->reverb_tone = 0.5f;
+    s->reverb_volume = 0.5f;
     for (i = 0; i < SEQSIZE; i++)
         s->note[i] = (seqnote_t){0};
 }
@@ -848,18 +858,37 @@ static void seq_validate(seq_t *s)       /* a stored sequence is trusted only af
     s->count = (uint16_t)k;
     if (s->bpm < 30u || s->bpm > 300u)
         s->bpm = (set.tempo >= 30u && set.tempo <= 300u) ? set.tempo : 120u;
+    if (!seq_valid_reverb_param(s->reverb_size))
+        s->reverb_size = 0.75f;
+    if (!seq_valid_reverb_param(s->reverb_tone))
+        s->reverb_tone = 0.5f;
+    if (!seq_valid_reverb_param(s->reverb_volume))
+        s->reverb_volume = 0.5f;
 }
 
 static void seq_load(uint32_t i)         /* into seq_cur; the audio side is parked or not running yet */
 {
-    enum { SEQ_LEGACY_BYTES = sizeof(seq_t) - sizeof(uint16_t) }; // make it compatible with old sequences without a tempo
+    enum {
+        SEQ_REV_BYTES = sizeof(float) * 3u,
+        SEQ_WITH_BPM_BYTES = sizeof(seq_t) - SEQ_REV_BYTES,
+        SEQ_LEGACY_BYTES = SEQ_WITH_BPM_BYTES - sizeof(uint16_t)
+    };
     uint32_t t, n;
     const int got = plat_store_load(OBJ_SEQ0 + i, &seq_cur, sizeof seq_cur);
-    if ((got != (int)sizeof seq_cur && got != (int)SEQ_LEGACY_BYTES) || seq_cur.magic != SEQ_MAGIC) {
+    if ((got != (int)sizeof seq_cur && got != (int)SEQ_WITH_BPM_BYTES && got != (int)SEQ_LEGACY_BYTES) ||
+        seq_cur.magic != SEQ_MAGIC) {
         seq_defaults(&seq_cur);
     } else {
-        if (got == (int)SEQ_LEGACY_BYTES)
+        if (got == (int)SEQ_LEGACY_BYTES) {
             seq_cur.bpm = (set.tempo >= 30u && set.tempo <= 300u) ? set.tempo : 120u;
+            seq_cur.reverb_size = 0.75f;
+            seq_cur.reverb_tone = 0.5f;
+            seq_cur.reverb_volume = 0.5f;
+        } else if (got == (int)SEQ_WITH_BPM_BYTES) {
+            seq_cur.reverb_size = 0.75f;
+            seq_cur.reverb_tone = 0.5f;
+            seq_cur.reverb_volume = 0.5f;
+        }
         seq_validate(&seq_cur);
     }
     seq_ui_bars[i] = seq_cur.bars;
