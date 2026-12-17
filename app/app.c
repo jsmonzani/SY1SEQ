@@ -6,7 +6,7 @@
 #include "s1_fx.h"
 #include "bank.h"
 #include "s1_math.h"
-
+#include "reverb.c"
 static int ux_equal(const char *a, const char *b)
 {
     while (*a && *a == *b) { a++; b++; }
@@ -16,7 +16,8 @@ static int ux_equal(const char *a, const char *b)
 #define SR 44100.0f
 #define MAX_VOICES_DEFAULT 8             /* until measured on the FM-1; GLOBAL > VOICES changes it, an overload lowers it */
 #define OUT_GAIN 1.0f /*2.0f*/                    /* one voice peaks near 0.2 of full scale, as Synth1's does */
-#define DELAY_LEN 32768u                 /* 0.74 s a side, 16-bit: 128 KiB of the pool (longer echoes play an octave shorter) */
+//#define DELAY_LEN 32768u                 /* 0.74 s a side, 16-bit: 128 KiB of the pool (longer echoes play an octave shorter) */
+#define DELAY_LEN 32u                 /*  JSM ultra small */
 #define CHORUS_LEN 4096u
 
 /* --------------------------------------------------------------- settings --- */
@@ -79,8 +80,10 @@ static void settings_defaults(void)
 
 /* ----------------------------------------------------------------- engine --- */
 #define NPARTS 4u
-#define DELAY_LEN_B 16384u
-#define QUAD_DELAY_LEN 8192u            /* 0.186 s per side, four independent stereo delays */
+//#define DELAY_LEN_B 16384u
+//#define QUAD_DELAY_LEN 8192u            /* 0.186 s per side, four independent stereo delays */
+#define DELAY_LEN_B 16u
+#define QUAD_DELAY_LEN 8u            /* JSM ultra small */
 #define QUAD_CORE_VOICES 8u             /* parts 1+3 on core 0; 2+4 on core 1 */
 static s1_synth synth, synth_b, synth_c, synth_d;
 static s1_synth *const PART[NPARTS] = {&synth, &synth_b, &synth_c, &synth_d};
@@ -491,6 +494,16 @@ static void render_span(int32_t *lr, uint32_t m, float step)
                 l = buf_l[i] + buf2_l[i] + buf3_l[i] + buf4_l[i];
                 r = buf_r[i] + buf2_r[i] + buf3_r[i] + buf4_r[i];
             }
+
+        }
+        /* Reverb globale alimentée uniquement par le canal gauche l */
+        {
+            const float rev_mix = 0.50f; /* niveau wet de test (0.0f à 1.0f) */
+            float rev_l = 0.0f;
+            float rev_r = 0.0f;
+            reverb(0.5f * (l + r), &rev_l, &rev_r);
+            l += rev_l * rev_mix;
+            r += rev_r * rev_mix;
         }
         { // JSM metronome
             const float m_sig = metro_sample();
@@ -2347,6 +2360,7 @@ void app_init(void)
     s1_init(&synth_b, &cfg);
     cfg.delay_buf = 0; cfg.delay_len = 0; cfg.chorus_buf = 0;
     s1_init(&synth_c, &cfg); s1_init(&synth_d, &cfg);
+    reverb_init(); // JSM
     (void)plat_cpu2_set(1);              /* -1: one core, part B renders on the first */
     {                                    /* as saved, the plain fields are the part's the panel was on */
         const uint32_t on_r = set.bi & 8u;
