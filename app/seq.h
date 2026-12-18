@@ -40,7 +40,7 @@ typedef struct {
     float reverb_size;  /* 0.0 .. 1.0 (default 0.75) */
     float reverb_tone;  /* 0.0 .. 1.0 (default 0.5) */
     float reverb_volume;/* 0.0 .. 1.0 (default 0.5) */
-    uint8_t quad_voices[4]; /* appended: global voices limit per QUAD part (1..5, default 3) */
+    uint8_t quad_voices[4]; /* unused yet: global voices limit per QUAD part (1..5, default 3) */
 } seq_t;
 _Static_assert(sizeof(seq_t) <= 3840u, "seq_t exceeds ST_PAYLOAD_MAX");
 _Static_assert(SEQ_MAX_BARS * 96u <= 65535u, "a sequence's ticks must fit seqnote_t.time");
@@ -855,7 +855,6 @@ static void seq_defaults(seq_t *s)
     s->reverb_size = 0.75f;
     s->reverb_tone = 0.5f;
     s->reverb_volume = 0.5f;
-    s->name = 0u;
     for (i = 0; i < 4u; i++)
         s->quad_voices[i] = seq_valid_quad_voice(set.quad[i].voices) ? set.quad[i].voices : 3u;
     seq_sanitize_quad_voices(s->quad_voices);
