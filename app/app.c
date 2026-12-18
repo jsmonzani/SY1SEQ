@@ -949,12 +949,13 @@ static const char *const PNAME[S1_NPARAMS] = {
 typedef struct { const char *title; uint8_t button, nrows; const uint8_t (*rows)[4]; } page_t;
 /* PLAY: quick performance controls and edits to the active patch. */
 static const uint8_t R_HOME[][4] = {
-    {S1P_FILTER_FREQ, S1P_FILTER_RES, S1P_FILTER_AMOUNT, S1P_AMP_GAIN},
+    {S1P_FILTER_FREQ, S1P_FILTER_RES,X_VOICES, S1P_AMP_GAIN},
+    {S1P_FILTER_ATTACK, S1P_AMP_ATTACK, S1P_FILTER_RELEASE, S1P_AMP_RELEASE},
     {S1P_PORTA_TIME, S1P_PAN, X_TEMPO, X_VOICES},
     {S1P_PLAY_MODE, S1P_PORTA_TIME, S1P_PORTA_AUTO, S1P_BEND_RANGE},
     {S1P_UNISON_ON, S1P_UNISON_VOICES, S1P_UNISON_DETUNE, S1P_UNISON_PAN},
-    {S1P_UNISON_PITCH, S1P_UNISON_PHASE, S1P_POLYPHONY, X_NONE},
-    {X_RANDOM, X_CATEGORY, X_NONE, X_NONE}};
+    {S1P_UNISON_PITCH, S1P_UNISON_PHASE, S1P_POLYPHONY, X_NONE}
+    /*{X_RANDOM, X_CATEGORY, X_NONE, X_NONE}*/};
 #define HOME_VOICE_ROW 2u                /* PLAY's first voice row (ux_graph) */
 static const uint8_t R_OSC[][4] = {
     {S1P_OSC1_SHAPE, S1P_OSC2_SHAPE, S1P_OSC_MIX, S1P_OSC_PULSE_WIDTH},
@@ -987,15 +988,21 @@ static const uint8_t R_ARP[][4] = {
     {S1P_ARP_ON, S1P_ARP_TYPE, S1P_ARP_OCT_RANGE, S1P_ARP_BEAT},
     {S1P_ARP_GATE, X_TEMPO, X_DRONE, X_NONE}};
 static const uint8_t R_SEQ[][4] = {
-    {X_SEQ, X_SEQLEN, X_SEQSIG, X_TEMPO},    /* K1 sequence, K2 bars, K3 meter, K4 tempo; REC / PLAY run it */
-    {X_SEQLS, X_SEQLE, X_SEQST, X_NONE}};    /* K1 loop start, K2 loop end, K3 play start (bars from 0) */
+    {X_SEQLS, X_SEQLE, X_SEQST, X_SEQLEN},
+    {X_TEMPO, X_SEQSIG, X_VOICES, X_PART}};
+    /*{X_SEQ, X_SEQLEN, X_SEQSIG, X_TEMPO},
+    {X_SEQLS, X_SEQLE, X_SEQST, X_NONE}}; */
 enum { GLOBAL_PART, GLOBAL_MODE, GLOBAL_CHANNELS, GLOBAL_SYSTEM, GLOBAL_DIAG };
 static const uint8_t R_GLOBAL[][4] = {
-    {X_PART, X_VOICES, X_DRONE, X_OCTAVE},
+    {X_TEMPO, X_SEQSIG, X_OCTAVE, X_REV_VOL},
+    {X_CPU, X_PEAK, X_SHED, X_RAW},
+    {X_CHL, X_CHR, X_QCH3, X_QCH4}
+    };
+    /*{X_PART, X_VOICES, X_DRONE, X_OCTAVE},
     {X_BI, X_LAYOUT, X_LAYER, X_NONE},
     {X_CHL, X_CHR, X_QCH3, X_QCH4},
     {X_TEMPO, X_DISPLAY, X_NONE, X_NONE},
-    {X_CPU, X_PEAK, X_SHED, X_RAW}};
+    {X_CPU, X_PEAK, X_SHED, X_RAW}};*/
 #define ROWS(r) (uint8_t)(sizeof r / sizeof r[0]), r
 static const page_t PAGES[] = {
     {"PLAY", B_HOME, ROWS(R_HOME)},     {"OSC", B_EDIT, ROWS(R_OSC)},   {"FILTER", B_SEL, ROWS(R_FILTER)},
@@ -1087,7 +1094,7 @@ static const char *cell_name(uint32_t id)
     if (id == X_REV_WET) return "WET";
     if (id == X_REV_SIZE) return "SIZE";
     if (id == X_REV_TONE) return "TONE";
-    if (id == X_REV_VOL) return "VOL";
+    if (id == X_REV_VOL) return "Revrb";
     return id == X_TEMPO ? "TEMPO" : id == X_VOICES ? "POLY" : id == X_DRONE ? "DRONE" :
         id == X_CATEGORY ? "PATCH CAT" : id == X_DISPLAY ? "STYLE" : id == X_BI ? "MODE" :
         id == X_LAYOUT ? "ROUTING" : id == X_CHL ? "L CH" : id == X_CHR ? "R CH" :

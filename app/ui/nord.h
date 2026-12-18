@@ -46,12 +46,12 @@ static int32_t ux_hi(uint32_t id)
     if (id == X_SEQSIG) return 1;
     if (id == X_SEQLS || id == X_SEQST) return (int32_t)seq_ui_bars[seq_ui_sel] - 1;   /* bars from 0 */
     if (id == X_SEQLE) return (int32_t)seq_ui_bars[seq_ui_sel];
-    if (id == X_PART) return QUAD_ON ? 4 : 2;
+    if (id == X_PART) return NPARTS;
     if (id == X_OCTAVE) return 3;
     if (id == X_LAYER || id == X_LAYOUT) return 1;
     if (id == X_CHL || id == X_CHR || id == X_QCH3 || id == X_QCH4) return 16;
     if (id == X_BI) return 2;
-    if (id == X_VOICES && QUAD_ON) return QUAD_CORE_VOICES - set.quad[cur_part ^ 2u].voices;
+    if (id == X_VOICES /*&& QUAD_ON*/) return QUAD_CORE_VOICES - set.quad[cur_part ^ 2u].voices;
     if (id == X_RANDOM) return VARIATION_COUNT;
     if (id >= X_REV_WET && id <= X_REV_VOL) return 100;
     return id < S1_NPARAMS ? s1_param_max[id] : id == X_TEMPO ? 300 : id == X_CATEGORY ? CAT_LAST : id == X_DISPLAY ? DISPLAY_COUNT-1 : id == X_DRONE ? 1 : S1_MAX_VOICES;
@@ -404,7 +404,7 @@ static void ux_fx(void)
         cv_line(12,32,x-16,32,UX_TEXT); cv_line(x-16,32,x,y,UX_TEXT);
         cv_line(x,y,x+16,32,UX_TEXT);cv_line(x+16,32,227,32,UX_TEXT);
         cv_rect(x-2,y-2,5,5,UX_AMBER); ux_caption("EQ / SCHEMATIC", "CUT / BOOST");
-    } else if (ui.row < 5) {
+    } else if (ui.row < 4) {
         
         cv_line(12,56,227,56,UX_RULE);
         for(i=0;i<7;i++) {
@@ -495,14 +495,14 @@ static void ux_seq(void)
     }
 
     {
-        const uint32_t count = QUAD_ON ? NPARTS : (BI_ON ? 2u : 1u);
+        const uint32_t count = NPARTS ;
         int32_t i;
         char label[48];
         for (i = 0; i < (int32_t)count; i++) {
             const uint32_t p = (uint32_t)i;
             const int active = ((int32_t)p == (int32_t)cur_part);
             const uint16_t col = active ? UX_AMBER : UX_TEXT;
-            const char *pname = active ? cur.name : (QUAD_ON ? quad_panel[p].cur.name : other.cur.name);
+            const char *pname = active ? cur.name : (quad_panel[p].cur.name);
             const int32_t y = 76 + (i < 2u ? i : i-2u) * 20;
             char left[48], num[8];
             label[0] = 0;
@@ -538,8 +538,9 @@ static void ux_voice(uint32_t row)     /* PLAY's voice rows: voice mode, unison 
 static void ux_global(void)
 {
     char text[40];
-    if (ui.row == GLOBAL_PART) {
-        const char *name = QUAD_ON ? QUAD_NAME[cur_part] : BI_ON ? (cur_part ? "PART R" : "PART L") : "STANDARD PART";
+    if (ui.row == GLOBAL_PART || ui.row == GLOBAL_MODE) {
+        ux_big("Help", "OCT+/- Track", "Hold OCT+/- for octave");
+        /*const char *name = QUAD_ON ? QUAD_NAME[cur_part] : BI_ON ? (cur_part ? "PART R" : "PART L") : "STANDARD PART";
         if (QUAD_ON) {
             char n[8];
             text[0] = 0;
@@ -555,18 +556,18 @@ static void ux_global(void)
         if (!MULTI_ON) ux_big("ONE SOUND", "STANDARD", "OMNI MIDI / ALL CHANNELS");
         else ux_big(QUAD_ON ? "FOUR PARTS" : "TWO PARTS", cell_value(X_LAYOUT) ? "STEREO" :
                     QUAD_ON ? "L 1+2 / R 3+4" : "L LEFT / R RIGHT",
-                    !QUAD_ON && BI_LAYER ? "LAYER ON / NOTES PLAY BOTH" : "MODE OR ROUTING STOPS NOTES");
+                    !QUAD_ON && BI_LAYER ? "LAYER ON / NOTES PLAY BOTH" : "MODE OR ROUTING STOPS NOTES");*/
     } else if (ui.row == GLOBAL_CHANNELS) {
         if (!MULTI_ON) ux_big("STANDARD MIDI", "OMNI", "RECEIVES ON ALL 16 CHANNELS");
         else {
-            const uint32_t count = QUAD_ON ? NPARTS : 2u;
+            const uint32_t count = NPARTS ;
             const uint8_t channels[NPARTS] = {cell_value(X_CHL), cell_value(X_CHR), set.quad_ch[2], set.quad_ch[3]};
             uint32_t shared = 0;
             for (uint32_t p = 0; p < count; p++)
                 for (uint32_t q = p + 1u; q < count; q++)
                     if (channels[p] == channels[q]) shared = 1;
             ux_big("MIDI RECEIVE CHANNELS", shared ? "SHARED CHANNEL" : "CHANNELS 1-16",
-                   shared ? "MATCHING PARTS RESPOND TOGETHER" : QUAD_ON ? "SYN1 SYN2 MIDI1 MIDI2" : "L / R");
+                   "");
         }
     } else if (ui.row == GLOBAL_SYSTEM) {
         int_text((int32_t)(ext_tempo ? ext_tempo : set.tempo), text);
@@ -587,12 +588,13 @@ static void ux_global(void)
 static void ux_graph(void)
 {
     cv_begin(240,80 + 24 + 16 -2 /*JSM*/,UX_BG);
-    if(ui.page==0 && ui.row==0) ux_filter();
-    else if(ui.page==0 && ui.row==1) {
+    if(ui.page==0 /*&& ui.row==0*/) ux_filter();
+    /*else if(ui.page==0 && ui.row==1) {
         char tempo[16];int_text((int32_t)(ext_tempo?ext_tempo:set.tempo),tempo);
         ux_big(ext_tempo?"EXTERNAL CLOCK / BPM":"INTERNAL TEMPO / BPM",tempo,ext_tempo ?
             "INT BPM USED WHEN CLOCK STOPS" : cur.values[S1P_PLAY_MODE]==0?"POLYPHONIC":cur.values[S1P_PLAY_MODE]==1?"MONOPHONIC":"LEGATO");
-    } else if(ui.page==1) ux_osc();
+    } */
+    else if(ui.page==1) ux_osc();
     else if(ui.page==2 && ui.row==0) ux_filter();
     else if(ui.page==2) ux_big("FILTER RESPONSE",cur.values[S1P_FILTER_VEL_SWITCH]?"VELOCITY ON":"VELOCITY OFF","KEY TRACK / SATURATION");
     else if(ui.page==3 && ui.row<2) ux_envelope((int)ui.row);
@@ -601,8 +603,8 @@ static void ux_graph(void)
     else if(ui.page==5) ux_fx();
     else if(ui.page==6) ux_arp();
     else if(ui.page==PAGE_SEQ) ux_seq();
-    else if(ui.page==0 && ui.row==5) ux_big("PATCH SETTINGS", "VARIATION / CATEGORY", "SAVE TO KEEP PATCH EDITS");
-    else if(ui.page==0) ux_voice(ui.row-HOME_VOICE_ROW);
+    //else if(ui.page==0 && ui.row==5) ux_big("PATCH SETTINGS", "VARIATION / CATEGORY", "SAVE TO KEEP PATCH EDITS");
+    //else if(ui.page==0) ux_voice(ui.row-HOME_VOICE_ROW);
     else ux_global();
     cv_blit(0,42);
 }
