@@ -40,6 +40,7 @@ typedef struct {
     float reverb_size;  /* 0.0 .. 1.0 (default 0.75) */
     float reverb_tone;  /* 0.0 .. 1.0 (default 0.5) */
     float reverb_volume;/* 0.0 .. 1.0 (default 0.5) */
+    uint8_t name;      /* name through bits 0..3 Name 4..7 Adjective*/
 } seq_t;
 _Static_assert(sizeof(seq_t) <= 3840u, "seq_t exceeds ST_PAYLOAD_MAX");
 _Static_assert(SEQ_MAX_BARS * 96u <= 65535u, "a sequence's ticks must fit seqnote_t.time");
@@ -832,6 +833,7 @@ static void seq_defaults(seq_t *s)
     s->reverb_size = 0.75f;
     s->reverb_tone = 0.5f;
     s->reverb_volume = 0.5f;
+    s->name = 0u;
     for (i = 0; i < SEQSIZE; i++)
         s->note[i] = (seqnote_t){0};
 }
@@ -886,10 +888,12 @@ static void seq_load(uint32_t i)         /* into seq_cur; the audio side is park
             seq_cur.reverb_size = 0.75f;
             seq_cur.reverb_tone = 0.5f;
             seq_cur.reverb_volume = 0.5f;
+            seq_cur.name = 0;
         } else if (got == (int)SEQ_WITH_BPM_BYTES) {
             seq_cur.reverb_size = 0.75f;
             seq_cur.reverb_tone = 0.5f;
             seq_cur.reverb_volume = 0.5f;
+            seq_cur.name = 0;
         }
         seq_validate(&seq_cur);
     }

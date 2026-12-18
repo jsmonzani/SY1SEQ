@@ -1078,7 +1078,7 @@ static void value_text(uint32_t id, int32_t v, char *t)
 
 static const char *cell_name(uint32_t id)
 {
-    if (id == X_PART) return "PART";
+    if (id == X_PART) return "Track";
     if (id == X_LAYER) return "LAYER";
     if (id == X_OCTAVE) return "OCTAVE";
     if (id == X_SEQ) return "SEQ";
