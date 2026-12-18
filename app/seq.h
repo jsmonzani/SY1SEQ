@@ -790,7 +790,7 @@ static int32_t seq_edit(uint32_t which, int32_t d)
 
 static uint32_t seq_free(void) { return SEQSIZE - (uint32_t)sq_p_count; }
 
-static void seq_sync_bpm_before_save(void)
+static void seq_sync_other_settings_before_save(void)
 {
     const uint32_t active_bpm = ext_tempo ? ext_tempo : (uint32_t)set.tempo;
     if (active_bpm >= 30u && active_bpm <= 300u)
@@ -805,7 +805,7 @@ static void seq_save_pending(void)
     const uint32_t i = sq.active;       /* only the one in RAM can have changed */
     if (sq_dirty[i]) {
         sq_dirty[i] = 0;
-        seq_sync_bpm_before_save();
+        seq_sync_other_settings_before_save();
         if (plat_store_save(OBJ_SEQ0 + i, &seq_cur, sizeof seq_cur))
             sq_dirty[i] = 1;             /* failed (-8: pool full ...): try again later */
     }
@@ -959,7 +959,7 @@ static void seq_frame(void)
         const uint32_t from = sq.active;
         if (sq_dirty[from]) {
             ev_push_to(0, EV_PANIC, 0, 0);    /* the flash write stops the sound a moment */
-            seq_sync_bpm_before_save();
+            seq_sync_other_settings_before_save();
             if (plat_store_save(OBJ_SEQ0 + from, &seq_cur, sizeof seq_cur)) {
                 seq_ui_sel = (uint8_t)from;
                 sq_swap = 0;
