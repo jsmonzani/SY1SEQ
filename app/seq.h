@@ -822,7 +822,7 @@ static int seq_valid_reverb_param(float v)
 {
     return v >= 0.0f && v <= 1.0f;
 }
-static int seq_valid_quad_voice(uint8_t v)
+/*static int seq_valid_quad_voice(uint8_t v)
 {
     return v >= 1u && v <= 5u;
 }
@@ -842,7 +842,7 @@ static void seq_sanitize_quad_voices(uint8_t v[4])
             v[p + 2u] = 3u;
         }
     }
-}
+}*/
 
 static void seq_defaults(seq_t *s)
 {
@@ -855,9 +855,9 @@ static void seq_defaults(seq_t *s)
     s->reverb_size = 0.75f;
     s->reverb_tone = 0.5f;
     s->reverb_volume = 0.5f;
-    for (i = 0; i < 4u; i++)
+    /*for (i = 0; i < 4u; i++)
         s->quad_voices[i] = seq_valid_quad_voice(set.quad[i].voices) ? set.quad[i].voices : 3u;
-    seq_sanitize_quad_voices(s->quad_voices);
+    seq_sanitize_quad_voices(s->quad_voices);*/
     for (i = 0; i < SEQSIZE; i++)
         s->note[i] = (seqnote_t){0};
 }
