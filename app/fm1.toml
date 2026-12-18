@@ -1,8 +1,8 @@
 # SY1's build settings (fm1-base's tools/build.py: ./build.sh)
-name = "SY1"                   # the build's files: sy1.fwsc, sy1-X.Y.fwsc
+name = "SY1SEQ"                   # the build's files: sy1.fwsc, sy1-X.Y.fwsc
 id_prefix = "FM-1_51"          # SY1 identity: dev FM-1_5100, releases FM-1_51XXYYZZ
-usb_manufacturer = "SY1"
-usb_product = "SY1 QUAD Experiment"
+usb_manufacturer = "SY1SEQ"
+usb_product = "SY1SEQ"
 include = ["dsp"]
 o2 = ["dsp/s1_synth.c", "dsp/s1_fx.c", "dsp/s1_patch.c", "dsp/s1_tables.c"]   # the engine, at -O2
 words = "words.tsv"

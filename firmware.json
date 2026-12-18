@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "id": "sy1",
-  "name": "SY1",
+  "id": "sy1seq",
+  "name": "SY1SEQ",
   "author": "fenderberg",
   "license": "MIT",
   "tagline": "A clone of the legendary Synth1 VST: one, two or four sounds at once",
