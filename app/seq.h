@@ -40,7 +40,7 @@ typedef struct {
     float reverb_size;  /* 0.0 .. 1.0 (default 0.75) */
     float reverb_tone;  /* 0.0 .. 1.0 (default 0.5) */
     float reverb_volume;/* 0.0 .. 1.0 (default 0.5) */
-    uint8_t name;      /* name through bits 0..3 Name 4..7 Adjective*/
+    uint8_t quad_voices[4]; /* appended: global voices limit per QUAD part (1..5, default 3) */
 } seq_t;
 _Static_assert(sizeof(seq_t) <= 3840u, "seq_t exceeds ST_PAYLOAD_MAX");
 _Static_assert(SEQ_MAX_BARS * 96u <= 65535u, "a sequence's ticks must fit seqnote_t.time");
@@ -822,6 +822,28 @@ static int seq_valid_reverb_param(float v)
 {
     return v >= 0.0f && v <= 1.0f;
 }
+static int seq_valid_quad_voice(uint8_t v)
+{
+    return v >= 1u && v <= 5u;
+}
+
+static void seq_sanitize_quad_voices(uint8_t v[4])
+{
+    uint32_t p;
+    for (p = 0; p < 4u; p++) {
+        if (!seq_valid_quad_voice(v[p])) {
+            const uint8_t fallback = set.quad[p].voices;
+            v[p] = seq_valid_quad_voice(fallback) ? fallback : 3u;
+        }
+    }
+    for (p = 0; p < 2u; p++) {
+        if ((uint32_t)v[p] + (uint32_t)v[p + 2u] > QUAD_CORE_VOICES) {
+            v[p] = 3u;
+            v[p + 2u] = 3u;
+        }
+    }
+}
+
 static void seq_defaults(seq_t *s)
 {
     uint32_t i;
@@ -834,6 +856,9 @@ static void seq_defaults(seq_t *s)
     s->reverb_tone = 0.5f;
     s->reverb_volume = 0.5f;
     s->name = 0u;
+    for (i = 0; i < 4u; i++)
+        s->quad_voices[i] = seq_valid_quad_voice(set.quad[i].voices) ? set.quad[i].voices : 3u;
+    seq_sanitize_quad_voices(s->quad_voices);
     for (i = 0; i < SEQSIZE; i++)
         s->note[i] = (seqnote_t){0};
 }
@@ -888,12 +913,10 @@ static void seq_load(uint32_t i)         /* into seq_cur; the audio side is park
             seq_cur.reverb_size = 0.75f;
             seq_cur.reverb_tone = 0.5f;
             seq_cur.reverb_volume = 0.5f;
-            seq_cur.name = 0;
         } else if (got == (int)SEQ_WITH_BPM_BYTES) {
             seq_cur.reverb_size = 0.75f;
             seq_cur.reverb_tone = 0.5f;
             seq_cur.reverb_volume = 0.5f;
-            seq_cur.name = 0;
         }
         seq_validate(&seq_cur);
     }
@@ -930,6 +953,7 @@ static void seq_init(void)               /* app_init, before the audio runs */
 
 /* Main loop, every frame: K1 chose another sequence. The audio side stops and parks, the one in RAM is written if it
  * changed, the chosen one is read in. A failed write keeps the old sequence (and the knob goes back to it). */
+static void load_pack(uint32_t pack_num);
 static void seq_frame(void)
 {
     if (sq_swap == 2u) {
@@ -944,7 +968,9 @@ static void seq_frame(void)
             }
             sq_dirty[from] = 0;
         }
+        load_pack(seq_ui_sel + 1u);
         seq_load(seq_ui_sel);
+
         sq_swap = 0;
     } else if (!sq_swap && seq_ui_sel != sq_p_active)
         sq_swap = 1;

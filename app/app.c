@@ -989,7 +989,7 @@ static const uint8_t R_ARP[][4] = {
     {S1P_ARP_GATE, X_TEMPO, X_DRONE, X_NONE}};
 static const uint8_t R_SEQ[][4] = {
     {X_SEQLS, X_SEQLE, X_SEQST, X_SEQLEN},
-    {X_TEMPO, X_SEQSIG, X_VOICES, X_PART}};
+    {X_TEMPO, X_SEQSIG, X_VOICES, X_SEQ}};
     /*{X_SEQ, X_SEQLEN, X_SEQSIG, X_TEMPO},
     {X_SEQLS, X_SEQLE, X_SEQST, X_NONE}}; */
 enum { GLOBAL_PART, GLOBAL_MODE, GLOBAL_CHANNELS, GLOBAL_SYSTEM, GLOBAL_DIAG };
@@ -1081,7 +1081,7 @@ static const char *cell_name(uint32_t id)
     if (id == X_PART) return "Track";
     if (id == X_LAYER) return "LAYER";
     if (id == X_OCTAVE) return "OCTAVE";
-    if (id == X_SEQ) return "SEQ";
+    if (id == X_SEQ) return "SONG";
     if (id == X_SEQLEN) return "BARS";
     if (id == X_SEQSIG) return "METER";
     if (id == X_SEQLS) return "FROM";
@@ -1514,7 +1514,7 @@ static void save_pack(uint32_t pack_num)
 {
     const uint32_t base = pack_base_slot(pack_num);
     const uint32_t count = pack_part_count();
-    char msg[17] = "Parts saved in 1";
+    char msg[17] = "Song: saved in 1";
     uint8_t rec[BANK_REC];
 
     ev_push(EV_PANIC, 0, 0);
@@ -1541,10 +1541,10 @@ static void load_pack(uint32_t pack_num)
 {
     const uint32_t base = pack_base_slot(pack_num);
     const uint32_t count = pack_part_count();
-    char msg[17] = "Parts 1 loaded";
+    //char msg[17] = "Song: 1 loaded";
 
     if (!bank_used(base)) {
-        app_say_priority("NOTHING TO LOAD", 0,1);
+        app_say_priority("No sounds to load", 0,1);
         return;
     }
     for (uint32_t p = 0; p < count; p++) {
@@ -1553,8 +1553,8 @@ static void load_pack(uint32_t pack_num)
         bank_load(base + p, &pk);
         pack_apply_to_part(p, &pk);
     }
-    msg[6] = (char)('0' + pack_num);
-    app_say_priority(msg, 0, 1);
+    //msg[6] = (char)('0' + pack_num);
+    //app_say_priority(msg, 0, 1);
 }
 
 /* Clavier démarrant sur F grave (index 0) :
@@ -1612,16 +1612,12 @@ static uint32_t last_white_key(void)
 
 static uint32_t save_mode_key_leds(void)
 {
-    uint32_t mask = 0;
+    uint32_t mask = 0u;
+    const uint32_t first_w = white_key_index(0u);
     const uint32_t last_w = last_white_key();
 
-    for (uint32_t i = 0; i < PACK_COUNT; i++) {
-        const uint32_t wk = white_key_index(i);
-        const uint32_t bk = black_key_index(i);
-        if (wk < NKEYS) mask |= 1u << wk;
-        if (bk < NKEYS && pack_has_saved(i + 1u)) mask |= 1u << bk;
-    }
-    if (last_w < NKEYS) mask |= 1u << last_w;
+    if (first_w < NKEYS) mask |= 1u << first_w;
+    if (last_w < NKEYS)  mask |= 1u << last_w;
     return mask;
 }
 
@@ -1819,10 +1815,14 @@ static void input(void)
         if (btn & (1u << B_SAVE)) {
             if ((keys & bit) && !(ui.keys & bit)) {
                 const uint32_t last_w = last_white_key();
-                if (k == last_w) {
+                if (k == last_w) { // last key, patch saved
                     save_patch();
-                    app_say_priority("PRESET SAVED", 0, 1);
-                } else if (is_white_key(k)) {
+                    app_say_priority("Patch saved", 0, 1);
+                } else if (k == white_key_index(0u)) {
+                    seq_save_pending();
+                    save_pack(seq_ui_sel + 1u);
+                }
+                    /*
                     for (uint32_t i = 0; i < PACK_COUNT; i++) {
                         if (k == white_key_index(i)) {
                             save_pack(i + 1u);
@@ -1836,7 +1836,7 @@ static void input(void)
                             break;
                         }
                     }
-                }
+                }*/
             }
             continue;
         }
@@ -1873,7 +1873,7 @@ static void input(void)
                 say_page();
             ui.redraw = UX_ALL;
         } else if (k == B_SAVE) {
-            app_say_priority("~Save parts (x4)\n~Save single patch (x1)\n#Load parts (x4)", 0,1);
+            app_say_priority("~Save song (x4)\n~Save single patch\nLoad songs in sequencer.", 0,1);
             ui.redraw = UX_ALL;
         }
         else if (k == B_PLAY)                /* the sequencer: start / stop */
