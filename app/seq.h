@@ -563,7 +563,9 @@ static void seq_tick(void)
             const uint32_t bars = seq_cur.bars;
             seq_marks(bars, &ls, &le, &st);
             /* démarre sur la mesure qui précède START (START = 0 : la dernière mesure), le tick suivant tombe sur START */
-            sq.pos = len > tpb ? ((st + bars - 1u) % bars) * tpb : 0;
+            //sq.pos = len > tpb ? ((st + bars - 1u) % bars) * tpb : 0;
+            /* démarre directement sur START */
+            sq.pos = len > tpb ? st * tpb : 0;
         }
         if (sq.rec && metro.bars_left > 0u) {
             metro_trig(); /* temps 1 de la 1re mesure (dernière mesure de la séquence) */
@@ -653,7 +655,7 @@ static void seq_command(uint32_t cmd, int32_t arg)   /* audio interrupt, from th
         } else {
             sq.armed = 1;
             sq.rec = 1;
-            metro.bars_left = seq_cur.bars + 1u; // only for 2 bars: seq_cur.bars >= 2u ? 2u : 1u;
+            metro.bars_left = seq_cur.bars + 1u; // if you want only for 2 bars: seq_cur.bars >= 2u ? 2u : 1u;
         }
         break;
     case SQC_PLAY:
@@ -817,7 +819,7 @@ static int seq_any_dirty(void)
 }
 static int seq_valid_reverb_param(float v)
 {
-    return isfinite(v) && v >= 0.0f && v <= 1.0f;
+    return v >= 0.0f && v <= 1.0f;
 }
 static void seq_defaults(seq_t *s)
 {
@@ -891,6 +893,8 @@ static void seq_load(uint32_t i)         /* into seq_cur; the audio side is park
         }
         seq_validate(&seq_cur);
     }
+    reverb_size(seq_cur.reverb_size);
+    reverb_tone(seq_cur.reverb_tone);
     seq_ui_bars[i] = seq_cur.bars;
     seq_ui_sig[i] = seq_cur.sig3;
     sq_dirty[i] = 0;

@@ -216,7 +216,6 @@ void s1_fx_cook(s1_synth *s)
             onepole_set(&s->ck.dly_tone, s1_t_delay_tone_hz[P(DELAY_TONE)], P(DELAY_TONE) > 64, isr);*/
         s->ck.dly_tl = s->ck.dly_tr = 0.0f;
         s->ck.dly_fb = 0.0f;
-        s->ck.dly_wet = 0.0f;
         s->ck.dly_dry = 1.0f;
         s->ck.dly_tone.bypass = 1;    
     }

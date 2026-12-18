@@ -36,6 +36,7 @@ static int32_t ux_lo(uint32_t id)
     if (id == X_SEQLEN) return 1;
     if (id == X_OCTAVE) return -3;
     if (id == X_RANDOM || id == X_LAYER) return 0;
+    if (id >= X_REV_WET && id <= X_REV_VOL) return 0;
     return id < S1_NPARAMS ? s1_param_min[id] : id == X_TEMPO ? 30 : id == X_CATEGORY ? CAT_BASS : id == X_DRONE || id == X_DISPLAY || id == X_BI || id == X_LAYOUT ? 0 : 1;
 }
 static int32_t ux_hi(uint32_t id)
@@ -52,6 +53,7 @@ static int32_t ux_hi(uint32_t id)
     if (id == X_BI) return 2;
     if (id == X_VOICES && QUAD_ON) return QUAD_CORE_VOICES - set.quad[cur_part ^ 2u].voices;
     if (id == X_RANDOM) return VARIATION_COUNT;
+    if (id >= X_REV_WET && id <= X_REV_VOL) return 100;
     return id < S1_NPARAMS ? s1_param_max[id] : id == X_TEMPO ? 300 : id == X_CATEGORY ? CAT_LAST : id == X_DISPLAY ? DISPLAY_COUNT-1 : id == X_DRONE ? 1 : S1_MAX_VOICES;
 }
 static int32_t ux_norm_value(uint32_t id, int32_t value)
@@ -403,13 +405,13 @@ static void ux_fx(void)
         cv_line(x,y,x+16,32,UX_TEXT);cv_line(x+16,32,227,32,UX_TEXT);
         cv_rect(x-2,y-2,5,5,UX_AMBER); ux_caption("EQ / SCHEMATIC", "CUT / BOOST");
     } else if (ui.row < 5) {
-        const int on=cur.values[S1P_DELAY_ON];
+        
         cv_line(12,56,227,56,UX_RULE);
         for(i=0;i<7;i++) {
-            const int32_t h=42-i*(127-cur.values[S1P_DELAY_FEEDBACK])*5/127;
-            cv_rect(16+i*30,56-h,4,h,on ? (i ? UX_MUTED : UX_AMBER) : UX_RULE);
+            const int32_t h=42-i*(127-50)*5/127;
+            cv_rect(16+i*30,56-h,4,h,UX_TEXT);
         }
-        ux_caption(on ? "DELAY / REPEATS" : "DELAY OFF / SETTINGS",cur.values[S1P_DELAY_TYPE]==2 ? "PING PONG" : "STEREO");
+        ux_caption("REVERB","");
     } else {
         const int on=cur.values[S1P_CHORUS_ON];
         ux_wave(0,12,216,26,14,64,on ? UX_TEXT : UX_MUTED);
@@ -471,7 +473,7 @@ static void ux_seq(void)
         for (i = 1; i < bars; i++) cv_rect( i * 240 / bars, 2, 1, 58, UX_MUTED);
     if (sq_p_run) {
         const int32_t x =  (int32_t)sq_p_pos * 239 / len;
-        cv_rect(0, 2, x , 58, sq_p_rec ? UX_AMBER : UX_CELLS);
+        cv_rect(0, 2, x , 58, sq_p_rec ? UX_AMBER : UX_FOCUS);
         cv_rect(x, 2, 2, 58, UX_AMBER);
     }
 

@@ -485,33 +485,38 @@ static void render_span(int32_t *lr, uint32_t m, float step)
             dual_jobs++;
     }
     for (i = 0; i < m; i++) {
-        /* SPLIT: L on the left only, R on the right only, each part summed to mono; else both in stereo */
-        float l = !two ? buf_l[i] : a_layout == LAY_SPLIT ? 0.5f * (buf_l[i] + buf_r[i]) : buf_l[i] + buf2_l[i];
-        float r = !two ? buf_r[i] : a_layout == LAY_SPLIT ? 0.5f * (buf2_l[i] + buf2_r[i]) : buf_r[i] + buf2_r[i];
-        if (a_quad) {
-            if (a_layout == LAY_SPLIT) {
-                l = 0.5f * (buf_l[i] + buf_r[i] + buf2_l[i] + buf2_r[i]);
-                r = 0.5f * (buf3_l[i] + buf3_r[i] + buf4_l[i] + buf4_r[i]);
+        float l = 0.0f, r = 0.0f, rev_in = 0.0f, rev_l = 0.0f, rev_r = 0.0f;
+        const uint32_t nactive = audio_parts();
+        for (uint32_t p = 0; p < nactive; p++) {
+            const float wet = fm_clampf(PART[p]->ck.dly_wet, 0.0f, 1.0f); 
+            const float dry = 1.0f - wet;
+            const float pl = PART_L[p][i];
+            const float pr = PART_R[p][i];
+            const float mono = 0.5f * (pl + pr);
+            rev_in += mono * wet;
+            if (!two) {
+                l += pl * dry;
+                r += pr * dry;
+            } else if (a_layout == LAY_SPLIT) {
+                if (p < 2u)
+                    l += mono * dry;
+                else
+                    r += mono * dry;
             } else {
-                l = buf_l[i] + buf2_l[i] + buf3_l[i] + buf4_l[i];
-                r = buf_r[i] + buf2_r[i] + buf3_r[i] + buf4_r[i];
+                l += pl * dry;
+                r += pr * dry;
             }
-
         }
-        /* Reverb globale */
-        {
-            const float rev_mix = 0.50f; /* niveau wet de test (0.0f à 1.0f) */
-            float rev_l = 0.0f;
-            float rev_r = 0.0f;
-            reverb(0.5f * (l + r), &rev_l, &rev_r);
-            l += rev_l * rev_mix;
-            r += rev_r * rev_mix;
+        if (seq_cur.reverb_volume) { // reverb active?
+            reverb(rev_in, &rev_l, &rev_r);
+            l += rev_l * seq_cur.reverb_volume;
+            r += rev_r * seq_cur.reverb_volume;
         }
         { // JSM metronome
             const float m_sig = metro_sample();
             l += m_sig;
             r += m_sig;
-        }        
+        }
         gain_now += step;
         lr[2u * i] = (int32_t)(soft(l * OUT_GAIN) * gain_now);
         lr[2u * i + 1u] = (int32_t)(soft(r * OUT_GAIN) * gain_now);
@@ -522,7 +527,6 @@ static void render_span(int32_t *lr, uint32_t m, float step)
             if (ar > ux_vu_r) ux_vu_r = ar;
         }
     }
-    
 }
 
 #if FM1B_MIDI_STAMP
@@ -920,7 +924,14 @@ static void index_text(uint32_t i, char *b)   /* P03: built in; 012: the user's 
 }
 
 /* ------------------------------------------------------------------ pages --- */
-enum { X_TEMPO = 100, X_VOICES, X_DRONE, X_CATEGORY, X_CPU, X_PEAK, X_SHED, X_RAW, X_DISPLAY, X_BI, X_LAYOUT, X_CHL, X_CHR, X_RANDOM, X_PART, X_LAYER, X_QCH3, X_QCH4, X_OCTAVE, X_SEQ, X_SEQLEN, X_SEQSIG, X_SEQLS, X_SEQLE, X_SEQST, X_NONE = 255 };
+enum {
+    X_TEMPO = 100, X_VOICES, X_DRONE, X_CATEGORY, X_CPU, X_PEAK, X_SHED, X_RAW,
+    X_DISPLAY, X_BI, X_LAYOUT, X_CHL, X_CHR, X_RANDOM, X_PART, X_LAYER,
+    X_QCH3, X_QCH4, X_OCTAVE, X_SEQ, X_SEQLEN, X_SEQSIG, X_SEQLS, X_SEQLE, X_SEQST,
+    X_REV_WET, X_REV_SIZE, X_REV_TONE, X_REV_VOL,
+    X_NONE = 255
+};
+
 
 static const char *const PNAME[S1_NPARAMS] = {
     "OSC1", "OSC2", "PITCH", "FINE", "TRACK", "MIX", "SYNC", "RING", "PW", "SHIFT",
@@ -968,10 +979,10 @@ static const uint8_t R_FX[][4] = {
     {S1P_EFFECT_ON, S1P_EFFECT_TYPE, S1P_EFFECT_CTRL1, S1P_EFFECT_CTRL2},
     {S1P_EFFECT_LEVEL, S1P_EQ_TONE, X_NONE, X_NONE},
     {S1P_EQ_FREQ, S1P_EQ_LEVEL, S1P_EQ_Q, X_NONE},
-    {S1P_DELAY_ON, S1P_DELAY_TYPE, S1P_DELAY_TIME, S1P_DELAY_FEEDBACK},
-    {S1P_DELAY_DRY_WET, S1P_DELAY_SPREAD, S1P_DELAY_TONE, X_NONE},
+    {X_REV_WET, X_REV_SIZE, X_REV_TONE, X_REV_VOL},
     {S1P_CHORUS_ON, S1P_CHORUS_TYPE, S1P_CHORUS_TIME, S1P_CHORUS_DEPTH},
-    {S1P_CHORUS_RATE, S1P_CHORUS_FEEDBACK, S1P_CHORUS_LEVEL, X_NONE}};
+    {S1P_CHORUS_RATE, S1P_CHORUS_FEEDBACK, S1P_CHORUS_LEVEL, X_NONE}
+};
 static const uint8_t R_ARP[][4] = {
     {S1P_ARP_ON, S1P_ARP_TYPE, S1P_ARP_OCT_RANGE, S1P_ARP_BEAT},
     {S1P_ARP_GATE, X_TEMPO, X_DRONE, X_NONE}};
@@ -1073,8 +1084,14 @@ static const char *cell_name(uint32_t id)
     if (id == X_QCH4) return "4 CH";
     if (id == X_CHL || id == X_CHR) return id == X_CHL ? "1 CH" : "2 CH";
     if (id == X_RANDOM) return "VARIATION";
+    if (id == X_REV_WET) return "WET";
+    if (id == X_REV_SIZE) return "SIZE";
+    if (id == X_REV_TONE) return "TONE";
+    if (id == X_REV_VOL) return "VOL";
     return id == X_TEMPO ? "TEMPO" : id == X_VOICES ? "POLY" : id == X_DRONE ? "DRONE" :
-        id == X_CATEGORY ? "PATCH CAT" : id == X_DISPLAY ? "STYLE" : id == X_BI ? "MODE" : id == X_LAYOUT ? "ROUTING" : id == X_CHL ? "L CH" : id == X_CHR ? "R CH" : id < S1_NPARAMS ? PNAME[id] : "";
+        id == X_CATEGORY ? "PATCH CAT" : id == X_DISPLAY ? "STYLE" : id == X_BI ? "MODE" :
+        id == X_LAYOUT ? "ROUTING" : id == X_CHL ? "L CH" : id == X_CHR ? "R CH" :
+        id < S1_NPARAMS ? PNAME[id] : "";
 }
 static int32_t cell_value(uint32_t id)
 {
@@ -1095,6 +1112,10 @@ static int32_t cell_value(uint32_t id)
     if (id == X_LAYOUT) return set.quad_layout;
     if (id == X_CHL) return set.quad_ch[0];
     if (id == X_CHR) return set.quad_ch[1];
+    if (id == X_REV_WET) return (int32_t)(PART[cur_part]->ck.dly_wet * 100.0f + 0.5f);
+    if (id == X_REV_SIZE) return (int32_t)(seq_cur.reverb_size * 100.0f + 0.5f);
+    if (id == X_REV_TONE) return (int32_t)(seq_cur.reverb_tone * 100.0f + 0.5f);
+    if (id == X_REV_VOL) return (int32_t)(seq_cur.reverb_volume * 100.0f + 0.5f);
     if (id == X_CPU) return (int32_t)shown_cpu;
     if (id == X_PEAK) return (int32_t)cpu_high;
     if (id == X_SHED) return (int32_t)cpu_sheds;
@@ -1102,7 +1123,6 @@ static int32_t cell_value(uint32_t id)
     return id == X_TEMPO ? (int32_t)set.tempo : id == X_VOICES ? (int32_t)set.voices :
         id == X_DRONE ? set.drone_replace : id == X_CATEGORY ? cur_category : cur.values[id];
 }
-
 #include "ui/values.h"
 
 /* --------------------------------------------------------------------- UI --- */
@@ -1367,6 +1387,35 @@ static void cell_edit(uint32_t id, int32_t d)
         v = clamp(cell_value(id) + (d > 0 ? 1 : -1), 1, 16);
         if (v == cell_value(id)) return;
         channel_set(1, part, (uint8_t)v);
+    } else if (id == X_REV_WET) {
+        const int32_t cur_pct = (int32_t)(PART[cur_part]->ck.dly_wet * 100.0f + 0.5f);
+        v = clamp(cur_pct + d, 0, 100);
+        if (v == cur_pct)
+            return;
+        PART[cur_part]->ck.dly_wet = (float)v * 0.01f;
+    } else if (id == X_REV_SIZE) {
+        const int32_t cur_pct = (int32_t)(seq_cur.reverb_size * 100.0f + 0.5f);
+        v = clamp(cur_pct + d, 0, 100);
+        if (v == cur_pct)
+            return;
+        seq_cur.reverb_size = (float)v * 0.01f;
+        sq_dirty[seq_ui_sel] = 1;
+        reverb_size(seq_cur.reverb_size);
+    } else if (id == X_REV_TONE) {
+        const int32_t cur_pct = (int32_t)(seq_cur.reverb_tone * 100.0f + 0.5f);
+        v = clamp(cur_pct + d, 0, 100);
+        if (v == cur_pct)
+            return;
+        seq_cur.reverb_tone = (float)v * 0.01f;
+        sq_dirty[seq_ui_sel] = 1;
+        reverb_tone(seq_cur.reverb_tone);
+    } else if (id == X_REV_VOL) {
+        const int32_t cur_pct = (int32_t)(seq_cur.reverb_volume * 100.0f + 0.5f);
+        v = clamp(cur_pct + d, 0, 100);
+        if (v == cur_pct)
+            return;
+        seq_cur.reverb_volume = (float)v * 0.01f;
+        sq_dirty[seq_ui_sel] = 1;
     } else if (id == X_CATEGORY) {
         /* in the browser's order: BASS .. ARP, DRUMS .. VOCAL, FX, OTHER */
         v = CAT_ORDER[clamp((int32_t)category_position(cur_category) + d, 1, CAT_LAST)];
@@ -1384,7 +1433,7 @@ static void cell_edit(uint32_t id, int32_t d)
         set_dirty = 1;
         seq_cur.bpm = (uint16_t)v;
         sq_dirty[seq_ui_sel] = 1;
-        ev_push(EV_TEMPO, 0, v);        
+        ev_push(EV_TEMPO, 0, v);
     } else {
         v = clamp(cur.values[id] + d, s1_param_min[id], s1_param_max[id]);
         if (v == cur.values[id])
@@ -1674,21 +1723,12 @@ static void input(void)
             ui.rec_down = 0;
         }
     }
-    {   /* OCT- and OCT+ together: standard <-> bitimbral. One alone: the octave; in bitimbral a tap puts the panel on
-         * part L (OCT-) or R (OCT+), and holding it half a second moves the octave */
+    {   /* One alone: the octave; in bitimbral a tap puts the panel on - part L (OCT-) or R (OCT+), and holding it half a second moves the octave */
         const uint32_t both = 1u << B_OCTDN | 1u << B_OCTUP, oct = btn & both, was = ui.btn & both;
         if (oct && !was) {
             ui.oct_ms = plat_ms();
             ui.oct_used = 0;
             ui.oct_step = 0;
-        }
-        if (oct == both && was != both && ui.oct_used != 2u) {
-            if (ui.oct_step) {           /* the first of the two had moved the octave */
-                set.octave = (int8_t)(set.octave - ui.oct_step);
-                ui.oct_step = 0;
-            }
-            ui.oct_used = 2;
-            mode_set(0);
         }
         if (oct && oct != both && !ui.oct_used && plat_ms() - ui.oct_ms >= 500u) {
             ui.oct_used = 1;
@@ -2313,6 +2353,14 @@ void app_init(void)
     cfg.delay_buf = 0; cfg.delay_len = 0; cfg.chorus_buf = 0;
     s1_init(&synth_c, &cfg); s1_init(&synth_d, &cfg);
     reverb_init(); // JSM
+    if (seq_cur.reverb_size < 0.0f || seq_cur.reverb_size > 1.0f)
+        seq_cur.reverb_size = 0.75f;
+    if (seq_cur.reverb_tone < 0.0f || seq_cur.reverb_tone > 1.0f)
+        seq_cur.reverb_tone = 0.5f;
+    if (seq_cur.reverb_volume < 0.0f || seq_cur.reverb_volume > 1.0f)
+        seq_cur.reverb_volume = 0.5f;
+    reverb_size(seq_cur.reverb_size);
+    reverb_tone(seq_cur.reverb_tone);
     (void)plat_cpu2_set(1);              /* -1: one core, part B renders on the first */
     {                                    /* as saved, the plain fields are the part's the panel was on */
         const uint32_t on_r = set.bi & 8u;
