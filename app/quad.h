@@ -18,6 +18,25 @@ static uint8_t quad_initialized, legacy_focus;
 static const char *const QUAD_LABEL[NPARTS] = {"1 ", "2 ", "3 ", "4 "};
 static const char *const QUAD_NAME[NPARTS] = {"PART 1", "PART 2", "PART 3", "PART 4"};
 
+// JSM
+static uint8_t quad_voices_get(uint32_t part)
+{
+    if (part >= NPARTS) return 1u;
+    return set.quad[part].voices;
+}
+
+static void quad_voices_set(uint32_t part, uint8_t voices)
+{
+    if (part >= NPARTS) return;
+    const uint8_t v = (uint8_t)clamp((int32_t)voices, 1, (int32_t)S1_MAX_VOICES);
+
+    set.quad[part].voices = v;
+    quad_panel[part].voices = v;
+    if (part == cur_part) {
+        set.voices = v;
+    }
+    set_dirty = 1;
+}
 static void quad_defaults(void)
 {
     set.quad_enabled = set.quad_layout = set.quad_focus = 0;
@@ -39,7 +58,7 @@ static void panel_capture(quad_panel_t *dst)
     for (uint32_t i = 0; i < S1_NPARAMS; i++) dst->saved_values[i] = saved_values[i];
     for (uint32_t i = 0; i < S1_NAME_LEN; i++) dst->saved_name[i] = saved_name[i];
     for (uint32_t i = 0; i < 9u; i++) dst->ux_rows[i] = ui.ux_rows[i];
-    dst->browse = set.category; dst->voices = set.voices;
+    dst->browse = set.category; dst->voices = quad_voices_get(cur_part);
     dst->octave = set.octave; dst->drone = set.drone_replace;
 }
 
@@ -51,7 +70,7 @@ static void panel_restore(const quad_panel_t *src)
     for (uint32_t i = 0; i < S1_NPARAMS; i++) saved_values[i] = src->saved_values[i];
     for (uint32_t i = 0; i < S1_NAME_LEN; i++) saved_name[i] = src->saved_name[i];
     for (uint32_t i = 0; i < 9u; i++) ui.ux_rows[i] = src->ux_rows[i];
-    set.category = src->browse; set.voices = src->voices;
+    set.category = src->browse; set.voices = quad_voices_get(cur_part);
     set.octave = src->octave; set.drone_replace = src->drone;
     ui.ref_serial++; ui.redraw = UX_ALL;
     ux_live_reset(); ux_wanted_generation++; ux_refocus = 1;
@@ -61,7 +80,7 @@ static void quad_sync(void)
 {
     if (!QUAD_ON) return;
     quad_part_t *q = &set.quad[cur_part];
-    q->patch = (uint16_t)cur_index; q->voices = set.voices;
+    q->patch = (uint16_t)cur_index; //q->voices = set.voices;
     q->octave = set.octave; q->drone = set.drone_replace; q->category = set.category;
     set.quad_focus = cur_part;
 }
@@ -70,10 +89,8 @@ static int settings_save(void)
 {
     quad_sync();
     settings_t persisted = set;
-    if (QUAD_ON) {                      /* the original fields always describe legacy mode on disk */
-        persisted.category = legacy_panel.browse; persisted.voices = legacy_panel.voices;
-        persisted.octave = legacy_panel.octave; persisted.drone_replace = legacy_panel.drone;
-    }
+    persisted.category = legacy_panel.browse; persisted.voices = legacy_panel.voices;
+    persisted.octave = legacy_panel.octave; persisted.drone_replace = legacy_panel.drone;
     return plat_store_save(OBJ_SETTINGS, &persisted, sizeof persisted);
 }
 
@@ -86,9 +103,8 @@ static uint32_t all_voices(void)
 
 static uint32_t voice_budget(void)
 {
-    if (!QUAD_ON) return set.voices + (BI_ON ? set.voices_b : 0u);
     uint32_t n = 0;
-    for (uint32_t p = 0; p < NPARTS; p++) n += p == cur_part ? set.voices : set.quad[p].voices;
+    for (uint32_t p = 0; p < NPARTS; p++) n += quad_voices_get(p);
     return n;
 }
 
@@ -209,14 +225,13 @@ static void quad_shed(void)
     for (uint32_t pass = 0; pass < 2 && chosen == NPARTS; pass++) {
         const uint32_t core = (load[1] > load[0] ? 1u : 0u) ^ pass;
         for (uint32_t p = core; p < NPARTS; p += 2)
-            if (set.quad[p].voices > 1 && (chosen == NPARTS ||
+            if (quad_voices_get(p) > 1 && (chosen == NPARTS ||
                 s1_active_voices(PART[p]) > s1_active_voices(PART[chosen]))) chosen = p;
     }
     if (chosen == NPARTS) return;
-    const uint8_t limit = --set.quad[chosen].voices;
-    if (chosen == cur_part) set.voices = limit;
-    else quad_panel[chosen].voices = limit;
+    const uint8_t limit = (uint8_t)(quad_voices_get(chosen) - 1u);
+    quad_voices_set(chosen, limit);
     ev_push_to(chosen, EV_VOICES, 0, limit);
-    set_dirty = 1; ui.redraw = UX_ALL;
+    ui.redraw = UX_ALL;
     app_say("CPU FULL", QUAD_NAME[chosen]);
 }

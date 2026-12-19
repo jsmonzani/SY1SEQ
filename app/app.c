@@ -1127,8 +1127,11 @@ static int32_t cell_value(uint32_t id)
     if (id == X_PEAK) return (int32_t)cpu_high;
     if (id == X_SHED) return (int32_t)cpu_sheds;
     if (id == X_RAW) return ui.ux_last_id < S1_NPARAMS ? cur.values[ui.ux_last_id] : 0;
-    return id == X_TEMPO ? (int32_t)set.tempo : id == X_VOICES ? (int32_t)set.voices :
+    if (id == X_VOICES) return (int32_t)quad_voices_get(cur_part);
+    return id == X_TEMPO ? (int32_t)set.tempo :
         id == X_DRONE ? set.drone_replace : id == X_CATEGORY ? cur_category : cur.values[id];
+    //return id == X_TEMPO ? (int32_t)set.tempo : id == X_VOICES ? (int32_t)set.voices :
+    //    id == X_DRONE ? set.drone_replace : id == X_CATEGORY ? cur_category : cur.values[id];
 }
 #include "ui/values.h"
 
@@ -1352,12 +1355,12 @@ static void cell_edit(uint32_t id, int32_t d)
         if (v == variations[cur_part].position) return;
         variation_select(v);
     } else if (id == X_VOICES) {
-        v = clamp((int32_t)set.voices + (d > 0 ? 1 : -1), 1, (int32_t)(QUAD_CORE_VOICES - set.quad[cur_part ^ 2u].voices));
-        if (v == (int32_t)set.voices)
+        const int32_t max_allowed = (int32_t)(QUAD_CORE_VOICES - quad_voices_get(cur_part ^ 2u));
+        v = clamp((int32_t)quad_voices_get(cur_part) + (d > 0 ? 1 : -1), 1, max_allowed);
+        if (v == (int32_t)quad_voices_get(cur_part))
             return;
-        set.voices = (uint8_t)v;
-        set_dirty = 1;
-        ev_push(EV_VOICES, 0, v);
+        quad_voices_set(cur_part, (uint8_t)v);
+        ev_push_to(cur_part, EV_VOICES, 0, v);
     } else if (id == X_DRONE) {
         v = clamp(set.drone_replace + d, 0, 1);
         set.drone_replace = (uint8_t)v;
@@ -1821,6 +1824,10 @@ static void input(void)
                 } else if (k == white_key_index(0u)) {
                     seq_save_pending();
                     save_pack(seq_ui_sel + 1u);
+                } else if (k == white_key_index(1u)) { // JSM test SAVE+appui sur white 2 = set poly. Semble marcher
+                    for (uint32_t i = 0; i < 4; i++) {
+                        quad_voices_set(i, 1 + i);
+                    }
                 }
                     /*
                     for (uint32_t i = 0; i < PACK_COUNT; i++) {
